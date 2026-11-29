@@ -509,6 +509,16 @@ def signed_in():
 def main():
     st.set_page_config(page_title="Datacenter Parts Lookup", page_icon=":bar_chart:", layout="wide")
 
+    # Hide the dataframe toolbar's "Download as CSV" button (Mouser's terms restrict redistribution).
+    # Cosmetic only: the rows still reach the browser. Selector checked against Streamlit 1.66.0.
+    st.markdown(
+        "<style>"
+        '[data-testid="stElementToolbarButton"]:has(button[aria-label^="Download as CSV"])'
+        " { display: none; }"
+        "</style>",
+        unsafe_allow_html=True,
+    )
+
     st.title("Datacenter Parts Lookup")
     st.caption("PDUs, racks and cables from the Mouser catalog, synced every 12 hours.")
 
