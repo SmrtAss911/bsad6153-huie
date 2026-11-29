@@ -80,6 +80,23 @@ every command before you approve it, and keep auto-approve off.
    registrar. Ask your agent to explain each record before you add it. HTTPS turns on automatically.
 4. Free services sleep when idle and take about a minute to wake. Say so on your site.
 
+### Website (Milestone 4)
+
+**Website:** <SITE_URL>
+
+Run it locally, with `.venv` active and `APP_DATABASE_URL` in `.env`:
+
+```
+streamlit run app/streamlit_app.py
+```
+
+- **Three views:** PDUs by stated rating, racks by stated width, and cables in stock with their ETA.
+  It connects only as the read-only `app_reader` role (`APP_DATABASE_URL`); `DATABASE_URL` is never set on Render.
+- **Cache TTL is 15 minutes** (`st.cache_data(ttl=900)` on every query). The sync runs every 12 hours,
+  so the cache never hides a new sync for long, and it avoids hitting the free database on every click.
+- **Freshness:** the banner warns when the last successful sync is older than 13 hours (`FRESHNESS_HOURS=13`).
+- **Free-tier sleep:** Render's free service sleeps when idle, so the first visit takes about a minute to wake.
+
 ---
 
 ## Troubleshooting

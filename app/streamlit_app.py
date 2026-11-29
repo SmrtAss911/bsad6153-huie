@@ -1,20 +1,24 @@
-"""Your public website. Run it locally from the project folder:
+"""Datacenter Parts Lookup: PDUs, racks and cables from the Mouser catalog.
+
+Run it locally from the project folder:
 
     streamlit run app/streamlit_app.py
 
-This starter works before anything is configured, so you can test it during Week 1 Setup.
-You'll extend it with your AI agent: data views in Week 4, the chatbot in Week 5,
-and the agent in Week 6. Read every change before you accept it.
-
-Two rules this file follows, and yours must keep following:
+Rules this file follows:
   * It connects ONLY as the read-only role (APP_DATABASE_URL), never as the owner.
+  * Every user value goes into SQL as a %s parameter, never pasted into the SQL text.
+  * It never selects parts.raw (Mouser's full API response).
   * Anything that spends money (the chatbot) or acts (the agent) sits behind the sign-in.
+
+The page is drawn in main(), so the query functions can be imported for testing
+without drawing the page.
 """
 
 import hmac
 import os
 from datetime import datetime, timezone
 
+import pandas as pd
 import psycopg
 import streamlit as st
 from dotenv import load_dotenv
@@ -22,23 +26,206 @@ from dotenv import load_dotenv
 # Locally, secrets come from .env. On Render they come from the service's environment settings.
 load_dotenv()
 
-# Your Week 3 freshness guarantee: older data than this triggers a visible warning.
-FRESHNESS_HOURS = float(os.environ.get("FRESHNESS_HOURS", "24"))
+# Milestone 3 freshness guarantee: 12-hour sync schedule plus 1 hour for GitHub delays.
+FRESHNESS_HOURS = float(os.environ.get("FRESHNESS_HOURS", "13"))
 
-st.set_page_config(page_title="My BSAD 6153 Project", page_icon=":bar_chart:")
+# 15 minutes. The sync runs every 12 hours, so the cache never hides a new sync for long,
+# and it keeps the free database from being queried on every click.
+CACHE_TTL_SECONDS = 900
+
+# Most rows a detail table shows. Mouser's terms restrict redistributing their data.
+MAX_ROWS = 200
+
+PDU_CATEGORY = "Power Outlet Strips"
+RACK_CATEGORY = "Racks & Rack Cabinets"
+CABLE_CATEGORIES = (
+    "AC Power Cords",
+    "Ethernet Cables / Networking Cables",
+    "Fiber Optic Cable Assemblies",
+)
+
+UNAVAILABLE_MESSAGE = "The data is unavailable right now. Please try again in a minute."
+NO_MATCH_MESSAGE = "No parts match."
 
 
-@st.cache_data(ttl=600)  # Re-check every 10 minutes. Keep the TTL shorter than your sync interval.
+# ---------------------------------------------------------------------------
+# Database access
+# ---------------------------------------------------------------------------
+
+def _connect():
+    """The only place this app opens a database connection: read-only app_reader role."""
+    return psycopg.connect(os.environ["APP_DATABASE_URL"], connect_timeout=10)
+
+
+def _fetch_df(sql, params):
+    """Run one parameterized query and return the rows as a DataFrame."""
+    with _connect() as conn:
+        cur = conn.execute(sql, params)
+        columns = [col.name for col in cur.description]
+        rows = cur.fetchall()
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _like_pattern(text):
+    """Turn search text into an ILIKE pattern value. Escapes the wildcards so they match literally."""
+    text = (text or "").strip()
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return text, f"%{escaped}%"
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
 def _query_latest_successful_sync():
     # Streamlit caches only successful results, never errors, so a brief database
     # outage doesn't stay on screen for the whole TTL.
-    with psycopg.connect(os.environ["APP_DATABASE_URL"], connect_timeout=10) as conn:
+    with _connect() as conn:
         # The value goes in as a parameter (%s), never pasted into the SQL text.
         row = conn.execute(
             "select max(finished_at) from sync_runs where status = %s", ("success",)
         ).fetchone()
     return row[0]
 
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_pdu_ratings(category=PDU_CATEGORY):
+    """The amp ratings that power strips state, for the filter's choices."""
+    df = _fetch_df(
+        """
+        select distinct p.rated_amps
+        from parts p
+        where p.category = %s
+          and p.rated_amps is not null
+        order by p.rated_amps
+        """,
+        (category,),
+    )
+    return [int(a) for a in df["rated_amps"]]
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_pdu_rating_summary(category=PDU_CATEGORY):
+    """Q2: how many power strips state each rating, including 'not stated'."""
+    return _fetch_df(
+        """
+        select coalesce(p.rated_amps::text, 'not stated') as rated_amps,
+               count(*) as parts,
+               count(*) filter (where p.in_stock_qty > 0) as in_stock,
+               round(100.0 * count(*) / sum(count(*)) over (), 1) as pct_of_power_strips,
+               max(p.data_as_of) as data_as_of
+        from parts p
+        where p.category = %s
+        group by p.rated_amps
+        order by parts desc
+        """,
+        (category,),
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_pdus(rated_amps, in_stock_only, search_text, category=PDU_CATEGORY):
+    """Q1: power strips that state the chosen rating. rated_amps=None means 'not stated'."""
+    text, pattern = _like_pattern(search_text)
+    return _fetch_df(
+        """
+        select m.name as manufacturer, p.manufacturer_part_number, p.mouser_part_number,
+               p.rated_amps, p.in_stock_qty, p.lead_time_days, p.data_as_of,
+               p.product_url, p.description
+        from parts p
+        join manufacturers m using (manufacturer_id)
+        where p.category = %s
+          and p.rated_amps is not distinct from %s
+          and (not %s or p.in_stock_qty > 0)
+          and (%s = '' or p.manufacturer_part_number ilike %s or p.mouser_part_number ilike %s)
+        order by p.in_stock_qty desc, m.name
+        limit %s
+        """,
+        (category, rated_amps, in_stock_only, text, pattern, pattern, MAX_ROWS),
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_racks(width_in, show_all_widths, search_text, category=RACK_CATEGORY):
+    """Q3: racks by stated width. width_in=None (with show_all_widths False) means 'not stated'."""
+    text, pattern = _like_pattern(search_text)
+    return _fetch_df(
+        """
+        select p.rack_width_in, m.name as manufacturer, p.manufacturer_part_number,
+               p.mouser_part_number, p.in_stock_qty, p.lead_time_days, p.data_as_of,
+               p.product_url, p.description
+        from parts p
+        join manufacturers m using (manufacturer_id)
+        where p.category = %s
+          and (%s or p.rack_width_in is not distinct from %s)
+          and (%s = '' or p.manufacturer_part_number ilike %s or p.mouser_part_number ilike %s)
+        order by p.rack_width_in nulls last, m.name
+        limit %s
+        """,
+        (category, show_all_widths, width_in, text, pattern, pattern, MAX_ROWS),
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_cable_summary(categories=CABLE_CATEGORIES):
+    """Q4: cables in stock per category, and whether the out-of-stock ones have an ETA."""
+    return _fetch_df(
+        """
+        with next_arrival as (
+            select part_id, min(expected_date) as next_date
+            from part_on_order
+            where expected_date >= current_date
+            group by part_id
+        )
+        select p.category,
+               count(*) as parts,
+               count(*) filter (where p.in_stock_qty > 0) as in_stock,
+               count(*) filter (where p.in_stock_qty = 0) as out_of_stock,
+               count(*) filter (where p.in_stock_qty = 0 and n.part_id is not null) as out_of_stock_with_eta,
+               min(n.next_date) filter (where p.in_stock_qty = 0) as soonest_eta,
+               count(*) filter (where p.in_stock_qty = 0 and p.lead_time_days = 0) as out_of_stock_lead_not_stated,
+               round(avg(p.lead_time_days) filter (where p.in_stock_qty = 0 and p.lead_time_days > 0)) as avg_lead_days_when_stated,
+               max(p.data_as_of) as data_as_of
+        from parts p
+        left join next_arrival n using (part_id)
+        where p.category = any(%s)
+        group by p.category
+        order by p.category
+        """,
+        (list(categories),),
+    )
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS)
+def query_cables(category, stock_status, search_text):
+    """Q4 detail: one cable category's parts with their next ETA. stock_status is all, in or out."""
+    text, pattern = _like_pattern(search_text)
+    return _fetch_df(
+        """
+        with next_arrival as (
+            select part_id, min(expected_date) as next_date
+            from part_on_order
+            where expected_date >= current_date
+            group by part_id
+        )
+        select m.name as manufacturer, p.manufacturer_part_number, p.mouser_part_number,
+               p.in_stock_qty, n.next_date as next_eta, p.lead_time_days, p.data_as_of,
+               p.product_url, p.description
+        from parts p
+        join manufacturers m using (manufacturer_id)
+        left join next_arrival n using (part_id)
+        where p.category = %s
+          and (%s = 'all'
+               or (%s = 'in' and p.in_stock_qty > 0)
+               or (%s = 'out' and p.in_stock_qty = 0))
+          and (%s = '' or p.manufacturer_part_number ilike %s or p.mouser_part_number ilike %s)
+        order by p.in_stock_qty desc, m.name
+        limit %s
+        """,
+        (category, stock_status, stock_status, stock_status, text, pattern, pattern, MAX_ROWS),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Freshness, errors and display helpers
+# ---------------------------------------------------------------------------
 
 def latest_successful_sync():
     """Return (finished_at, state). state explains what happened, so the page can say it plainly."""
@@ -60,7 +247,7 @@ def freshness_banner():
     elif state == "no_sync_runs":
         st.info("No sync history yet. You'll create the sync_runs table in Week 3.")
     elif state == "db_error":
-        st.warning("The data is unavailable right now. Please try again in a minute.")
+        st.warning(UNAVAILABLE_MESSAGE)
     elif finished_at is None:
         st.warning("The data has never been synced successfully.")
     else:
@@ -71,6 +258,224 @@ def freshness_banner():
         else:
             st.success(message)
 
+
+def load(query_fn, *args):
+    """Run a query function. Returns None after showing a plain message if it can't run."""
+    if not os.environ.get("APP_DATABASE_URL"):
+        st.info("Database not connected yet.")
+        return None
+    try:
+        return query_fn(*args)
+    except psycopg.Error:
+        # Plain message only: the exception text can reveal details about the database.
+        st.warning(UNAVAILABLE_MESSAGE)
+        return None
+
+
+def _format_as_of(value):
+    if value is None or pd.isna(value):
+        return ""
+    return f"{pd.Timestamp(value).tz_convert('UTC'):%Y-%m-%d %H:%M} UTC"
+
+
+def _format_lead(days):
+    """lead_time_days = 0 most likely means Mouser gave no figure, so it reads 'not stated'."""
+    if days is None or pd.isna(days) or int(days) == 0:
+        return "not stated"
+    return f"{int(days)} days"
+
+
+def show_parts_table(df, columns, labels):
+    """Show a detail table with lead time, data_as_of and a 'View on Mouser' link."""
+    if df is None:
+        return
+    if df.empty:
+        st.info(NO_MATCH_MESSAGE)
+        return
+    df = df.copy()
+    df["lead_time_days"] = df["lead_time_days"].map(_format_lead)
+    df["data_as_of"] = df["data_as_of"].map(_format_as_of)
+    st.dataframe(
+        df[columns].rename(columns=labels),
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            labels.get("product_url", "product_url"): st.column_config.LinkColumn(
+                "Mouser page", display_text="View on Mouser"
+            ),
+        },
+    )
+    if len(df) >= MAX_ROWS:
+        st.caption(f"Showing the first {MAX_ROWS} parts. Narrow the filters to see others.")
+
+
+def attribution():
+    st.caption(
+        "Data from [Mouser Electronics](https://www.mouser.com). Stock and lead time are as of "
+        "each part's data_as_of, not live. Not a price quote or a recommendation."
+    )
+
+
+COMMON_LABELS = {
+    "manufacturer": "Manufacturer",
+    "manufacturer_part_number": "Manufacturer part #",
+    "mouser_part_number": "Mouser part #",
+    "in_stock_qty": "In stock",
+    "lead_time_days": "Lead time",
+    "data_as_of": "Data as of",
+    "product_url": "Mouser page",
+    "description": "Description",
+}
+
+
+# ---------------------------------------------------------------------------
+# Views
+# ---------------------------------------------------------------------------
+
+def pdu_view():
+    st.subheader("PDUs by stated rating")
+    st.write(
+        "Which power strips state the rating you need, and how many state no rating at all? "
+        "A stated rating is the unit's rating, often its input, not its per-circuit breaker rating."
+    )
+
+    summary = load(query_pdu_rating_summary)
+    if summary is not None and not summary.empty:
+        total = int(summary["parts"].sum())
+        not_stated = summary.loc[summary["rated_amps"] == "not stated", "parts"]
+        if not not_stated.empty:
+            st.info(
+                f"{int(not_stated.iloc[0])} of {total} power strips state no amp rating, "
+                "so a filter on amps alone misses them. Check those datasheets."
+            )
+        with st.expander("Ratings stated across all power strips"):
+            shown = summary.copy()
+            shown["data_as_of"] = shown["data_as_of"].map(_format_as_of)
+            st.dataframe(
+                shown.rename(columns={
+                    "rated_amps": "Stated rating (A)",
+                    "parts": "Parts",
+                    "in_stock": "In stock",
+                    "pct_of_power_strips": "% of power strips",
+                    "data_as_of": "Newest data as of",
+                }),
+                hide_index=True,
+                use_container_width=True,
+            )
+
+    ratings = load(query_pdu_ratings)
+    if ratings is None:
+        return
+    options = ratings + [None]
+    default = options.index(20) if 20 in options else 0
+    col1, col2, col3 = st.columns([1, 1, 2])
+    amps = col1.selectbox(
+        "Stated rating",
+        options,
+        index=default,
+        format_func=lambda a: "Not stated" if a is None else f"{a} A",
+        key="pdu_amps",
+    )
+    in_stock_only = col2.checkbox("In stock only", value=True, key="pdu_in_stock")
+    search = col3.text_input("Search part number", key="pdu_search")
+
+    df = load(query_pdus, amps, in_stock_only, search)
+    show_parts_table(
+        df,
+        ["manufacturer", "manufacturer_part_number", "mouser_part_number", "rated_amps",
+         "in_stock_qty", "lead_time_days", "data_as_of", "product_url", "description"],
+        {**COMMON_LABELS, "rated_amps": "Stated rating (A)"},
+    )
+    attribution()
+
+
+def rack_view():
+    st.subheader("Racks by stated width")
+    st.write(
+        "Which racks state a 19\" or 23\" width, and which state none? "
+        "A rack that states no width is not necessarily 19\": check its datasheet."
+    )
+    col1, col2 = st.columns([1, 2])
+    choice = col1.radio(
+        "Stated width", ["All", "19 in", "23 in", "Not stated"], horizontal=True, key="rack_width"
+    )
+    search = col2.text_input("Search part number", key="rack_search")
+    width = {"All": None, "19 in": 19, "23 in": 23, "Not stated": None}[choice]
+
+    df = load(query_racks, width, choice == "All", search)
+    if df is not None and not df.empty:
+        df = df.copy()
+        df["rack_width_in"] = df["rack_width_in"].map(
+            lambda w: "not stated - check datasheet" if w is None or pd.isna(w) else f'{int(w)}"'
+        )
+    show_parts_table(
+        df,
+        ["rack_width_in", "manufacturer", "manufacturer_part_number", "mouser_part_number",
+         "in_stock_qty", "lead_time_days", "data_as_of", "product_url", "description"],
+        {**COMMON_LABELS, "rack_width_in": "Stated width"},
+    )
+    attribution()
+
+
+def cable_view():
+    st.subheader("Cables in stock and ETA")
+    st.write("Which cables are in stock, and do the out-of-stock ones have an expected arrival date?")
+
+    summary = load(query_cable_summary)
+    if summary is not None:
+        if summary.empty:
+            st.info(NO_MATCH_MESSAGE)
+        else:
+            shown = summary.copy()
+            shown["soonest_eta"] = shown["soonest_eta"].map(
+                lambda d: "none listed" if d is None or pd.isna(d) else str(d)
+            )
+            shown["avg_lead_days_when_stated"] = shown["avg_lead_days_when_stated"].map(
+                lambda d: "not stated" if d is None or pd.isna(d) else f"{int(d)} days"
+            )
+            shown["data_as_of"] = shown["data_as_of"].map(_format_as_of)
+            st.dataframe(
+                shown.rename(columns={
+                    "category": "Category",
+                    "parts": "Parts",
+                    "in_stock": "In stock",
+                    "out_of_stock": "Out of stock",
+                    "out_of_stock_with_eta": "Out of stock with ETA",
+                    "soonest_eta": "Soonest ETA",
+                    "out_of_stock_lead_not_stated": "Out of stock, lead time not stated",
+                    "avg_lead_days_when_stated": "Avg lead time (when stated)",
+                    "data_as_of": "Newest data as of",
+                }),
+                hide_index=True,
+                use_container_width=True,
+            )
+
+    col1, col2, col3 = st.columns([2, 2, 2])
+    category = col1.selectbox("Cable category", CABLE_CATEGORIES, key="cable_category")
+    status_label = col2.radio(
+        "Stock", ["All", "In stock", "Out of stock"], horizontal=True, key="cable_stock"
+    )
+    search = col3.text_input("Search part number", key="cable_search")
+    status = {"All": "all", "In stock": "in", "Out of stock": "out"}[status_label]
+
+    df = load(query_cables, category, status, search)
+    if df is not None and not df.empty:
+        df = df.copy()
+        df["next_eta"] = df["next_eta"].map(
+            lambda d: "none listed" if d is None or pd.isna(d) else str(d)
+        )
+    show_parts_table(
+        df,
+        ["manufacturer", "manufacturer_part_number", "mouser_part_number", "in_stock_qty",
+         "next_eta", "lead_time_days", "data_as_of", "product_url", "description"],
+        {**COMMON_LABELS, "next_eta": "Next ETA"},
+    )
+    attribution()
+
+
+# ---------------------------------------------------------------------------
+# Sign-in (Milestone 5)
+# ---------------------------------------------------------------------------
 
 def signed_in():
     """Simple password sign-in for the parts of the site that spend money or take actions.
@@ -97,25 +502,56 @@ def signed_in():
     return False
 
 
-st.title("My BSAD 6153 Project")
-st.caption("Replace this title and caption with what your site helps you decide.")
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
 
-freshness_banner()
+def main():
+    st.set_page_config(page_title="Datacenter Parts Lookup", page_icon=":bar_chart:", layout="wide")
 
-st.header("Data")
-st.write("Your Week 4 views go here: at least two views that answer your own questions.")
-
-st.header("Assistant")
-if signed_in():
-    st.write("Your Week 5 chatbot goes here, and your Week 6 agent after it.")
-    if st.button("Sign out"):
-        st.session_state["signed_in"] = False
-        st.rerun()
-
-with st.expander("About this site"):
-    st.write(
-        "A student project for BSAD 6153 AI Implementations at Newman University. "
-        "Say what the data is, where it comes from (with the attribution your API requires), "
-        "and how often it's updated. On Render's free tier the site sleeps when idle, "
-        "so the first visit can take about a minute."
+    # Hide the dataframe toolbar's "Download as CSV" button (Mouser's terms restrict redistribution).
+    # Cosmetic only: the rows still reach the browser. Selector checked against Streamlit 1.66.0.
+    st.markdown(
+        "<style>"
+        '[data-testid="stElementToolbarButton"]:has(button[aria-label^="Download as CSV"])'
+        " { display: none; }"
+        "</style>",
+        unsafe_allow_html=True,
     )
+
+    st.title("Datacenter Parts Lookup")
+    st.caption("PDUs, racks and cables from the Mouser catalog, synced every 12 hours.")
+
+    freshness_banner()
+
+    pdu_tab, rack_tab, cable_tab = st.tabs(["PDUs", "Racks", "Cables"])
+    with pdu_tab:
+        pdu_view()
+    with rack_tab:
+        rack_view()
+    with cable_tab:
+        cable_view()
+
+    st.header("Assistant")
+    if signed_in():
+        st.write("Your Week 5 chatbot goes here, and your Week 6 agent after it.")
+        if st.button("Sign out"):
+            st.session_state["signed_in"] = False
+            st.rerun()
+
+    with st.expander("About this site"):
+        st.markdown(
+            "- **Data:** part data from [Mouser Electronics](https://www.mouser.com), "
+            "used with attribution. Each part links to its Mouser product page.\n"
+            "- **Updates:** synced from the Mouser API every 12 hours by GitHub Actions. "
+            "Stock and lead time are as of each part's *data as of* time, not live.\n"
+            "- **Purpose:** a student project for BSAD 6153 AI Implementations at Newman University. "
+            "It is not a store and not a recommendation. Stated ratings are the unit's rating, "
+            "often its input, not per-circuit; check the datasheet.\n"
+            "- **Hosting:** on Render's free tier the site sleeps when idle, "
+            "so the first visit can take about a minute to wake."
+        )
+
+
+if __name__ == "__main__":
+    main()
