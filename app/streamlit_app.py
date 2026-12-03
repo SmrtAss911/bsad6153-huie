@@ -17,7 +17,10 @@ without drawing the page.
 import hmac
 import logging
 import os
+import re
+import sys
 from datetime import datetime, timezone
+from urllib.parse import unquote
 
 import pandas as pd
 import psycopg
@@ -27,7 +30,9 @@ from dotenv import load_dotenv
 # Locally, secrets come from .env. On Render they come from the service's environment settings.
 load_dotenv()
 
-# Setup hints go to the server log, never to the page.
+# Setup hints and database errors go to the server log, never to the page.
+# basicConfig does nothing if logging is already configured.
+logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 logger = logging.getLogger(__name__)
 
 # Milestone 3 freshness guarantee: 12-hour sync schedule plus 1 hour for GitHub delays.
@@ -62,9 +67,20 @@ SHOW_ASSISTANT = False
 
 def _connect():
     """The only place this app opens a database connection: read-only app_reader role."""
-    conn = psycopg.connect(os.environ["APP_DATABASE_URL"], connect_timeout=10)
+    conn = psycopg.connect(os.environ["APP_DATABASE_URL"].strip(), connect_timeout=10)
     conn.read_only = True  # second layer: every transaction is READ ONLY, on top of the role's grants
     return conn
+
+
+def _log_db_error(e):
+    """Log why the database failed. A malformed URL can put the password in the error, so mask it."""
+    url = os.environ.get("APP_DATABASE_URL", "").strip()
+    password = url.partition("://")[2].rpartition("@")[0].partition(":")[2]
+    secrets = {url, password, unquote(password), *re.split(r"[@:/?#\s]", password)} - {""}
+    text = str(e)
+    for secret in sorted(secrets, key=len, reverse=True):
+        text = text.replace(secret, "***")
+    logger.warning("Database error: %s: %s", type(e).__name__, text)
 
 
 def _fetch_df(sql, params):
@@ -243,9 +259,11 @@ def latest_successful_sync():
         return None, "not_configured"
     try:
         return _query_latest_successful_sync(), "ok"
-    except psycopg.errors.UndefinedTable:
+    except psycopg.errors.UndefinedTable as e:
+        _log_db_error(e)
         return None, "no_sync_runs"
-    except psycopg.Error:
+    except psycopg.Error as e:
+        _log_db_error(e)
         # Never show the raw error to visitors: it can reveal details about your database.
         return None, "db_error"
 
@@ -278,7 +296,8 @@ def load(query_fn, *args):
         return None
     try:
         return query_fn(*args)
-    except psycopg.Error:
+    except psycopg.Error as e:
+        _log_db_error(e)
         # Plain message only: the exception text can reveal details about the database.
         st.warning(UNAVAILABLE_MESSAGE)
         return None
