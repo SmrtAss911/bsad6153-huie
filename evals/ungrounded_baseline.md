@@ -159,4 +159,4 @@ Share the part number (or manufacturer and model), the quantity you need, and yo
 
 ## What the AI got wrong, and what trusting it would cost
 
-[Your 2-3 sentences. In your words.]
+Gemini found PDUs that are not my standard or approved PDUs, probably from vendors I have not approved. Because they are not in my catalog, it also did not have the specs and details I need to pick the right part. If I had trusted it, I would have had to return them or order new ones, losing money and definitely time, and I could even have ended up with a PDU that was too small or grounded out and caused a fire.
