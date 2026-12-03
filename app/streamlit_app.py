@@ -15,6 +15,7 @@ without drawing the page.
 """
 
 import hmac
+import logging
 import os
 from datetime import datetime, timezone
 
@@ -25,6 +26,9 @@ from dotenv import load_dotenv
 
 # Locally, secrets come from .env. On Render they come from the service's environment settings.
 load_dotenv()
+
+# Setup hints go to the server log, never to the page.
+logger = logging.getLogger(__name__)
 
 # Milestone 3 freshness guarantee: 12-hour sync schedule plus 1 hour for GitHub delays.
 FRESHNESS_HOURS = float(os.environ.get("FRESHNESS_HOURS", "13"))
@@ -45,7 +49,11 @@ CABLE_CATEGORIES = (
 )
 
 UNAVAILABLE_MESSAGE = "The data is unavailable right now. Please try again in a minute."
+NOT_AVAILABLE_MESSAGE = "Data is not available right now."
 NO_MATCH_MESSAGE = "No parts match."
+
+# The Assistant section (sign-in, chatbot, agent) stays hidden until Milestone 5.
+SHOW_ASSISTANT = False
 
 
 # ---------------------------------------------------------------------------
@@ -54,7 +62,9 @@ NO_MATCH_MESSAGE = "No parts match."
 
 def _connect():
     """The only place this app opens a database connection: read-only app_reader role."""
-    return psycopg.connect(os.environ["APP_DATABASE_URL"], connect_timeout=10)
+    conn = psycopg.connect(os.environ["APP_DATABASE_URL"], connect_timeout=10)
+    conn.read_only = True  # second layer: every transaction is READ ONLY, on top of the role's grants
+    return conn
 
 
 def _fetch_df(sql, params):
@@ -243,9 +253,11 @@ def latest_successful_sync():
 def freshness_banner():
     finished_at, state = latest_successful_sync()
     if state == "not_configured":
-        st.info("Database not connected yet. Add APP_DATABASE_URL to your .env file (Week 2).")
+        logger.warning("APP_DATABASE_URL is not set. Add it to .env locally, or to Render's environment.")
+        st.info(NOT_AVAILABLE_MESSAGE)
     elif state == "no_sync_runs":
-        st.info("No sync history yet. You'll create the sync_runs table in Week 3.")
+        logger.warning("The sync_runs table does not exist. Create it with db/schema.sql.")
+        st.info(NOT_AVAILABLE_MESSAGE)
     elif state == "db_error":
         st.warning(UNAVAILABLE_MESSAGE)
     elif finished_at is None:
@@ -262,7 +274,7 @@ def freshness_banner():
 def load(query_fn, *args):
     """Run a query function. Returns None after showing a plain message if it can't run."""
     if not os.environ.get("APP_DATABASE_URL"):
-        st.info("Database not connected yet.")
+        st.info(NOT_AVAILABLE_MESSAGE)
         return None
     try:
         return query_fn(*args)
@@ -341,11 +353,11 @@ def pdu_view():
 
     summary = load(query_pdu_rating_summary)
     if summary is not None and not summary.empty:
-        total = int(summary["parts"].sum())
-        not_stated = summary.loc[summary["rated_amps"] == "not stated", "parts"]
-        if not not_stated.empty:
+        total = int(summary["in_stock"].sum())
+        not_stated = int(summary.loc[summary["rated_amps"] == "not stated", "in_stock"].sum())
+        if not_stated > 0:
             st.info(
-                f"{int(not_stated.iloc[0])} of {total} power strips state no amp rating, "
+                f"{not_stated} of {total} in-stock power strips state no amp rating, "
                 "so a filter on amps alone misses them. Check those datasheets."
             )
         with st.expander("Ratings stated across all power strips"):
@@ -532,12 +544,13 @@ def main():
     with cable_tab:
         cable_view()
 
-    st.header("Assistant")
-    if signed_in():
-        st.write("Your Week 5 chatbot goes here, and your Week 6 agent after it.")
-        if st.button("Sign out"):
-            st.session_state["signed_in"] = False
-            st.rerun()
+    if SHOW_ASSISTANT:
+        st.header("Assistant")
+        if signed_in():
+            st.write("The assistant is not available yet.")
+            if st.button("Sign out"):
+                st.session_state["signed_in"] = False
+                st.rerun()
 
     with st.expander("About this site"):
         st.markdown(
