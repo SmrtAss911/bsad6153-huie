@@ -2,7 +2,7 @@
 
 **Student:** Anthony Huie
 **My decision:** Weekly parts sourcing: for each standard datacenter part on my weekly pick list, whether to buy from my preferred vendor or an alternate distributor, based on price, stock, and lead time (data source: Mouser Search API).
-**Website:** &lt;your domain, from Week 4&gt;
+**Website:** https://bsad6153-project-hp0v.onrender.com
 
 This repository is one complete AI system, built over eight weeks: a real API, synced on a schedule into a
 PostgreSQL database, shown on a public website, with a chatbot and an agent that answer and act from your
@@ -82,7 +82,13 @@ every command before you approve it, and keep auto-approve off.
 
 ### Website (Milestone 4)
 
-**Website:** <SITE_URL>
+**Website:** https://bsad6153-project-hp0v.onrender.com (Render free tier, `.onrender.com` address; no custom domain)
+
+**How it was deployed:** Render **New > Blueprint** from the public repository URL, using `render.yaml`, branch
+**`milestone-4`**. Render was not given access to my GitHub account, so there is no auto-deploy: after each push
+I press **Manual Deploy > Deploy latest commit**. The only secret on Render is `APP_DATABASE_URL` (the read-only
+`app_reader` role), entered in the service's Environment settings, never in code or in this repository.
+`DATABASE_URL` (the owner role) is not on Render.
 
 Run it locally, with `.venv` active and `APP_DATABASE_URL` in `.env`:
 
