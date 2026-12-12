@@ -1,57 +1,49 @@
 # Evaluation Report: Milestone 5 vs Now (Milestone 6, Part E)
 
-TEMPLATE. AIAS 3: Claude Code made this template and filled the Milestone 5 column from
-`docs/eval_m5.md` and `evals/results/m5.csv`. The "Now" column, the grades, the failure classes and the
-fix are mine. Every number is marked **[VERIFY]** until I check it against the result file.
+AIAS 3: Claude Code built this report from the result files. The golden-question grades are mine (no AI grading).
 
 ## How the numbers were made
 
-- **Golden questions, now:** `python evals/run_evals.py --out evals/results/m6_golden.csv`, graded by hand
-  (same grades as Milestone 5), then `python evals/summarize_m5.py --file evals/results/m6_golden.csv`.
-  Partial counts as 0.5, as in Milestone 5.
-- **Agent tasks:** `python evals/run_agent_evals.py` (6 tasks in `evals/agent_tasks.csv`, each run twice,
-  to `evals/results/m6.csv`), graded by hand (pass or fail), then `python evals/summarize_m6.py`.
-- **Model:** `openai/gpt-oss-120b` on the Groq free tier, so cost is $0; tokens are recorded. [VERIFY]
+- **Golden questions, now:** `python evals/run_evals.py --out evals/results/m6_golden.csv` on Dec 12, 2026 (`openai/gpt-oss-120b`), graded by me row by row, partial = 0.5 as in Milestone 5. Where the bot answered the same way as in Milestone 5, I kept my Milestone 5 grade (marked "Same as M5").
+- **Agent tasks:** `python evals/run_agent_evals.py` (6 tasks in `evals/agent_tasks.csv`, each run twice) to `evals/results/m6.csv` on `openai/gpt-oss-120b`. Five runs hit the Groq free-tier rate limit, so AT03, AT04 and AT06 were rerun on `openai/gpt-oss-20b` to `evals/results/m6_retry_20b.csv`. Pass = the code's auto check (status, cited parts, declined lines, order lines). [ANTHONY: confirm the auto check matches your own pass or fail]
+- **Cost:** Groq free tier, $0; tokens recorded.
 
 ## Milestone 5 vs now
 
-| Measure | Milestone 5 | Now | Commit |
-|---|---|---|---|
-| Golden question accuracy (all 18, partial = 0.5) | 44.4% (8 of 18) [VERIFY] | [ANTHONY] | M5: `7d92cc4` (graded run) [VERIFY] |
-| Golden accuracy, answerable questions only | 46.2% (6 of 13) [VERIFY] | [ANTHONY] | |
-| Should decline handling (declined correctly) | 2 of 5 [VERIFY] | [ANTHONY] | |
-| Answered when it should have declined | 0 [VERIFY] | [ANTHONY] | |
-| Agent task success (my grades; auto_check in brackets) | n/a (no agent) | [ANTHONY] | [ANTHONY: hash of "M6: parts-order agent..." after `git am`] |
-| Agent consistency (same status and cited parts on both runs) | n/a | [ANTHONY] | |
-| Average cost per question | $0.00 (free tier; 3,093 in / 146 out tokens) [VERIFY] | [ANTHONY] | |
-| Average cost per agent run | n/a | [ANTHONY] ($0 on the free tier; give tokens too) | |
-| Median response time (golden questions) | 1.80 s (computed from `evals/results/m5.csv`) [VERIFY] | [ANTHONY] | |
-| Maximum response time (golden questions) | 3.99 s [VERIFY] | [ANTHONY] | |
-| Average response time (golden questions) | 1.94 s [VERIFY] | [ANTHONY] | |
-| Median / maximum agent run time | n/a | [ANTHONY] | |
-
-Commit hashes change when the patches are applied with `git am`; take them from `git log --oneline` on
-`milestone-6` after applying. [VERIFY]
-
-## Failure classes
-
-One row per failed golden question or agent run. Classes: missing data, stale data, wrong tool, bad
-parameters, tool or SQL bug, model misread a correct result, should have declined, answered beyond the data.
-
-| Item (GQ or AT id, run) | What went wrong | Class |
+| Measure | Milestone 5 | Now |
 |---|---|---|
-| [ANTHONY] | | |
+| Golden accuracy (all 18, partial = 0.5) | 44.4% (8 of 18) | 38.9% (7 of 18) |
+| Golden accuracy, answerable questions only | 46.2% (6 of 13) | 30.8% (4 of 13) |
+| Should decline, declined correctly | 2 of 5 | 3 of 5 |
+| Answered when it should have declined | 0 | 0 |
+| Agent task success (auto check) | n/a | 11 of 18 runs; 11 of 11 that completed (5 rate-limited, 2 provider errors on AT04) |
+| Agent consistency (same status and parts on both runs) | n/a | 4 of 5 tasks with two completed runs (AT02 picked a black cable on run 1 and a white one on run 2) |
+| Average cost per question | $0.00 (3,093 in / 146 out tokens) | $0.00 (2,842 in / 122 out tokens) |
+| Average cost per agent run | n/a | $0.00 (6,248 in / 368 out tokens, completed runs) |
+| Median response time, golden | 1.80 s | 1.08 s |
+| Maximum response time, golden | 3.99 s | 4.28 s |
+| Average response time, golden | 1.94 s | 1.65 s |
+| Median / maximum agent run time | n/a | 5.42 s / 11.10 s (completed runs) |
 
-**Most common class:** [ANTHONY]
+The chatbot code did not change between Milestone 5 and the golden rerun, so the drop is the model behaving differently from run to run (GQ08 and GQ16 got worse; GQ13 got better).
 
-## Fix for the most common class, before and after
+## Failure classes (golden rerun)
 
-- **Fix (file and commit):** [ANTHONY]
-- **Rerun:** [ANTHONY: the command, for example `python evals/run_evals.py --ids GQ07,GQ10 --out evals/results/m6_after.csv`]
-
-| Measure | Before | After |
+| Item | What went wrong | Class |
 |---|---|---|
-| [ANTHONY] | | |
+| GQ07, GQ10, GQ11, GQ14, GQ15 | Answered "the data does not answer" with no data tool called | wrong tool (no tool) |
+| GQ08, GQ12, GQ16 | Only the freshness check, no data lookup | wrong tool (no data tool) |
+| GQ02 | Said it could not count; no tool called | wrong tool (no tool) |
+| GQ04 | Counted one cable category, not all three | bad parameters |
+| GQ06 | Looked at fiber assemblies with no search text; said there are no SFPs | bad parameters |
+| GQ05 | Searched Cat6A but said there were no prices | model misread a correct result [VERIFY] |
+| GQ03 | 19 inch widths sit in the description, not the width field | missing data |
+| AT04 (20b, 2 runs) | Groq rejected the tool call | tool or provider error |
 
-AI use: template and Milestone 5 numbers by Claude Code (AIAS 3); grades, "Now" numbers, classes and the fix
-by Anthony Huie.
+**Most common class:** wrong tool: the bot answers without calling a data tool (9 of 13 golden failures). This matches my Milestone 5 finding: "the data is there, but the bot was not able to find it."
+
+## Fix for the most common class
+
+[ANTHONY: not done yet. Candidate fix: require a data tool call before any answer (for example `tool_choice="required"` on the first model call), then rerun the 9 "wrong tool" questions.]
+
+AI use: report built by Claude Code (AIAS 3) from the result files; golden grades and judgments by Anthony Huie.
