@@ -38,6 +38,7 @@ from limits import (
     REASONING_EFFORT,
     MAX_TOOL_ROUNDS,
     FORCE_TOOL_FIRST,
+    LOOKUP_NUDGE,
     NOT_CONFIGURED_MESSAGE,
     PRICE_INPUT_PER_MTOK,
     PRICE_OUTPUT_PER_MTOK,
@@ -256,20 +257,15 @@ def answer_question(question, history=None, client=None):
     messages.append({"role": "user", "content": question})
 
     try:
-        for round_number in range(MAX_TOOL_ROUNDS):
+        looked_up = False
+        nudged = False
+        for _ in range(MAX_TOOL_ROUNDS):
             extra = {"reasoning_effort": REASONING_EFFORT} if "gpt-oss" in model else {}
-            # M6 fix for the most common golden failure ("wrong tool": answered without a data
-            # lookup): the first call must use a tool; later calls may answer.
-            # Freshness already ran in code, so the forced call offers only the data tools.
-            forced = FORCE_TOOL_FIRST and round_number == 0
-            tool_choice = "required" if forced else "auto"
-            tools = [t for t in chat_tools.TOOL_SCHEMAS
-                     if t["function"]["name"] != "get_data_freshness"] if forced else chat_tools.TOOL_SCHEMAS
             response = client.chat.completions.create(
                 model=model,
                 messages=messages,
-                tools=tools,
-                tool_choice=tool_choice,
+                tools=chat_tools.TOOL_SCHEMAS,
+                tool_choice="auto",
                 max_tokens=MAX_TOKENS,
                 temperature=TEMPERATURE,
                 **extra,
@@ -284,6 +280,15 @@ def answer_question(question, history=None, client=None):
             tool_calls = message.tool_calls or []
 
             if not tool_calls:
+                # M6 fix for the most common golden failure ("wrong tool": answered without a
+                # data lookup). Groq returned HTTP 400 for tool_choice="required" on gpt-oss, so
+                # code reminds the model once instead, then accepts whatever it says next.
+                if FORCE_TOOL_FIRST and not looked_up and not nudged:
+                    nudged = True
+                    trace["nudged"] = True
+                    messages.append({"role": "assistant", "content": message.content or ""})
+                    messages.append({"role": "user", "content": LOOKUP_NUDGE})
+                    continue
                 if choice.finish_reason == "length":
                     trace["outcome"] = "length_limit"
                     return _finish(trace, started, LENGTH_LIMIT_MESSAGE, stale_warning)
@@ -313,6 +318,8 @@ def answer_question(question, history=None, client=None):
                 else:
                     result, error = chat_tools.run_tool(tc.function.name, arguments)
                 _record_call(trace, tc.function.name, arguments, result, error, called_by="model")
+                if tc.function.name != "get_data_freshness":
+                    looked_up = True
                 content = chat_tools.to_json({"error": error} if error else result)
                 messages.append({"role": "tool", "tool_call_id": tc.id, "content": content})
 
@@ -325,7 +332,12 @@ def answer_question(question, history=None, client=None):
         return _finish(trace, started, RATE_LIMIT_MESSAGE, with_sources=False)
     except openai.APIStatusError as e:
         # Log the status code only, never the message text or request details.
-        logger.warning("LLM provider error: HTTP %s (%s)", e.status_code, type(e).__name__)
+        code = None
+        if isinstance(getattr(e, "body", None), dict):
+            err = e.body.get("error", e.body)
+            code = err.get("code") if isinstance(err, dict) else None
+        logger.warning("LLM provider error: HTTP %s (%s) code=%s", e.status_code, type(e).__name__, code)
+        trace["provider_code"] = code
         trace["outcome"] = "provider_error"
         trace["provider_status"] = e.status_code
         return _finish(trace, started, PROVIDER_ERROR_MESSAGE, with_sources=False)
