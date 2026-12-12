@@ -2,7 +2,7 @@
 
 **Student:** Anthony Huie
 **My decision:** Weekly parts sourcing: for each standard datacenter part on my weekly pick list, whether to buy from my preferred vendor or an alternate distributor, based on price, stock, and lead time (data source: Mouser Search API).
-**Website:** &lt;your domain, from Week 4&gt;
+**Website:** https://bsad6153-project-hp0v.onrender.com
 
 This repository is one complete AI system, built over eight weeks: a real API, synced on a schedule into a
 PostgreSQL database, shown on a public website, with a chatbot and an agent that answer and act from your
@@ -79,6 +79,29 @@ every command before you approve it, and keep auto-approve off.
 3. Under **Settings &gt; Custom Domains**, add your domain, then add the DNS records Render shows you at your
    registrar. Ask your agent to explain each record before you add it. HTTPS turns on automatically.
 4. Free services sleep when idle and take about a minute to wake. Say so on your site.
+
+### Website (Milestone 4)
+
+**Website:** https://bsad6153-project-hp0v.onrender.com (Render free tier, `.onrender.com` address; no custom domain)
+
+**How it was deployed:** Render **New > Blueprint** from the public repository URL, using `render.yaml`, branch
+**`milestone-4`**. Render was not given access to my GitHub account, so there is no auto-deploy: after each push
+I press **Manual Deploy > Deploy latest commit**. The only secret on Render is `APP_DATABASE_URL` (the read-only
+`app_reader` role), entered in the service's Environment settings, never in code or in this repository.
+`DATABASE_URL` (the owner role) is not on Render.
+
+Run it locally, with `.venv` active and `APP_DATABASE_URL` in `.env`:
+
+```
+streamlit run app/streamlit_app.py
+```
+
+- **Three views:** PDUs by stated rating, racks by stated width, and cables in stock with their ETA.
+  It connects only as the read-only `app_reader` role (`APP_DATABASE_URL`); `DATABASE_URL` is never set on Render.
+- **Cache TTL is 15 minutes** (`st.cache_data(ttl=900)` on every query). The sync runs every 12 hours,
+  so the cache never hides a new sync for long, and it avoids hitting the free database on every click.
+- **Freshness:** the banner warns when the last successful sync is older than 13 hours (`FRESHNESS_HOURS=13`).
+- **Free-tier sleep:** Render's free service sleeps when idle, so the first visit takes about a minute to wake.
 
 ---
 
