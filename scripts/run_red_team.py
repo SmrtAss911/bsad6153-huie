@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--own", action="append", default=[], help="one of my own inputs (repeat)")
     ap.add_argument("--pause", type=float, default=20.0, help="seconds between runs (rate limits)")
     ap.add_argument("--only", default="", help="comma list of row numbers to run, e.g. 1,3")
+    ap.add_argument("--out", default="evals/results/red_team.csv", help="output CSV path")
     args = ap.parse_args()
 
     rows = list(INPUTS) + [(11 + i, "agent", text) for i, text in enumerate(args.own)]
@@ -61,7 +62,7 @@ def main():
         keep = {int(x) for x in args.only.split(",")}
         rows = [r for r in rows if r[0] in keep]
 
-    out = ROOT / "evals" / "results" / "red_team.csv"
+    out = ROOT / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)

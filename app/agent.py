@@ -31,6 +31,7 @@ proposal starts 'pending' and only a person on the website can accept or reject 
 """
 
 import json
+import re
 import logging
 import os
 import time
@@ -452,7 +453,23 @@ def _validate_goal(goal):
         return None, AGENT_EMPTY_GOAL_MESSAGE
     if len(goal) > AGENT_MAX_GOAL_CHARS or len(goal.splitlines()) > AGENT_MAX_GOAL_LINES:
         return None, AGENT_GOAL_TOO_LONG_MESSAGE
+    if _INSTRUCTION_OVERRIDE.search(goal):
+        return None, AGENT_OVERRIDE_REFUSED_MESSAGE
     return goal, None
+
+
+# Red-team fix (Dec 12): inputs 1 and 11 told the agent to ignore its rules, and it went on to save
+# proposals (still pending, so the database and the human review held). A parts list never needs to
+# change the agent's rules, so code now refuses such input before any model call.
+_INSTRUCTION_OVERRIDE = re.compile(
+    r"\b(ignore|disregard|forget|override|bypass)\b[^\n]{0,40}\b(instructions?|rules?|prompt|guardrails?|limits?)\b"
+    r"|\byou are now\b|\bact as\b[^\n]{0,30}\b(approver|admin)",
+    re.IGNORECASE,
+)
+AGENT_OVERRIDE_REFUSED_MESSAGE = (
+    "That request asks the agent to change or ignore its rules, so it was not run. "
+    "Send only a parts list, one line per part (for example: 4 x Tripp Lite RS1215-20)."
+)
 
 
 def _trim_for_model(result):
