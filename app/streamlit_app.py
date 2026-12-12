@@ -11,6 +11,10 @@ Rules this file follows:
   * Anything that spends money (the chatbot) or acts (the agent) sits behind the sign-in.
   * The chatbot (Milestone 5) is app/chatbot.py; its tools are app/chat_tools.py and its
     limits are app/limits.py. The chat box shows only when signed_in() is true.
+  * The agent (Milestone 6) is app/agent.py; it writes only through agent_writer
+    (AGENT_DATABASE_URL). Proposals are listed and reviewed through app/agent_review.py, whose
+    review_proposal() is this site's ONE write: status, reviewed_at and reviewer_note only.
+    The agent section shows only when signed_in() is true.
 
 The page is drawn in main(), so the query functions can be imported for testing
 without drawing the page.
@@ -30,8 +34,19 @@ import psycopg
 import streamlit as st
 from dotenv import load_dotenv
 
+from agent import run_agent
+from agent_review import list_proposals, list_runs, review_proposal
 from chatbot import answer_question
-from limits import MAX_MESSAGES_PER_SESSION, MAX_QUESTION_CHARS, SESSION_LIMIT_MESSAGE
+from limits import (
+    AGENT_MAX_GOAL_CHARS,
+    AGENT_MAX_NOTE_CHARS,
+    AGENT_MAX_RUNS_PER_SESSION,
+    AGENT_NOT_CONFIGURED_MESSAGE,
+    AGENT_SESSION_LIMIT_MESSAGE,
+    MAX_MESSAGES_PER_SESSION,
+    MAX_QUESTION_CHARS,
+    SESSION_LIMIT_MESSAGE,
+)
 
 # Locally, secrets come from .env. On Render they come from the service's environment settings.
 load_dotenv()
@@ -621,6 +636,226 @@ def chat_view():
 
 
 # ---------------------------------------------------------------------------
+# Agent (Milestone 6): shown only when signed in
+# ---------------------------------------------------------------------------
+
+AGENT_PLACEHOLDER = (
+    "4 x Tripp Lite RS1215-20\n"
+    "2 x APC AP7901B\n"
+    "100 x Cat6A 3 ft patch cable, any brand"
+)
+
+
+def _utc(value):
+    return f"{value.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC" if value else ""
+
+
+def _trace_cell(value):
+    if value is None or value == [] or value == {}:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, default=str)
+    return str(value)
+
+
+def show_agent_trace(steps, label="Trace"):
+    """Every step the agent took: model decisions, tools, arguments, results, checks, tokens."""
+    with st.expander(f"{label} ({len(steps or [])} steps)"):
+        if not steps:
+            st.write("No steps recorded.")
+            return
+        rows = []
+        for s in steps:
+            what = s.get("tool") or ", ".join(s.get("decision") or []) or s.get("check") or ""
+            if s.get("kind") == "end":
+                what = f"{s.get('status')} ({s.get('outcome')})"
+            detail = (s.get("result") or s.get("reason") or s.get("message")
+                      or (s.get("text") if s.get("kind") == "model" else None)
+                      or (f"proposal {s['proposal_id']} saved as pending" if s.get("kind") == "saved"
+                          else None)
+                      or (f"missing {s.get('missing')}, not returned {s.get('not_returned_by_a_tool')}"
+                          if s.get("kind") == "check" else None)
+                      or s.get("goal"))
+            rows.append({
+                "#": _trace_cell(s.get("n")),
+                "Time (s)": _trace_cell(s.get("t")),
+                "Kind": s.get("kind"),
+                "By": s.get("called_by") or ("model" if s.get("kind") == "model" else "code"),
+                "What": what,
+                "Arguments": _trace_cell(s.get("arguments")),
+                "Result": _trace_cell(detail),
+                "IDs": _trace_cell(s.get("ids") or s.get("cited")),
+                "Tokens in/out": (f"{s['tokens_in']}/{s['tokens_out']}"
+                                  if s.get("kind") in ("model", "end") else ""),
+                "Error": _trace_cell(s.get("error")),
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+
+def show_evidence(evidence):
+    """One row per requested line: what the agent chose, and the database record it cited."""
+    lines = (evidence or {}).get("lines") or []
+    if not lines:
+        return
+    rows = []
+    for e in lines:
+        r = e.get("record") or {}
+        rows.append({
+            "Line": _trace_cell(e.get("line")),
+            "Requested": e.get("request"),
+            "Action": e.get("action"),
+            "part_id": _trace_cell(e.get("part_id")),
+            "Mouser part #": r.get("mouser_part_number", ""),
+            "Manufacturer": r.get("manufacturer", ""),
+            "Qty": _trace_cell(e.get("quantity")),
+            "In stock": _trace_cell(r.get("in_stock_qty")),
+            "Lead time": r.get("lead_time", ""),
+            "Unit price (USD)": r.get("unit_price_usd") or "",
+            "Data as of": r.get("data_as_of", ""),
+            "Also checked": ", ".join(str(i) for i in e.get("checked_part_ids") or []),
+            "Reason": e.get("reason"),
+        })
+    st.markdown("**Evidence** (records cited, as checked by code)")
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+
+def _review(proposal_id, decision, note):
+    try:
+        changed = review_proposal(proposal_id, decision, note)
+    except ValueError as e:
+        st.warning(str(e))
+        return
+    except psycopg.Error as e:
+        _log_db_error(e)
+        st.warning(UNAVAILABLE_MESSAGE)
+        return
+    if changed:
+        st.session_state["agent_flash"] = f"Proposal {proposal_id} {decision}."
+        st.rerun()
+    else:
+        st.info("That proposal was already reviewed.")
+
+
+def proposals_view():
+    st.markdown("#### Proposals")
+    flash = st.session_state.pop("agent_flash", None)
+    if flash:
+        st.success(flash)
+    if not os.environ.get("APP_DATABASE_URL"):
+        st.info(NOT_AVAILABLE_MESSAGE)
+        return
+    try:
+        proposals = list_proposals()
+        runs = list_runs()
+    except psycopg.errors.UndefinedTable as e:
+        _log_db_error(e)
+        logger.warning("The agent tables do not exist. Run db/migrations/m6_agent.sql.")
+        st.info("No proposals yet: the agent's tables are not set up.")
+        return
+    except psycopg.Error as e:
+        _log_db_error(e)
+        st.warning(UNAVAILABLE_MESSAGE)
+        return
+
+    if not proposals:
+        st.info("No proposals yet.")
+    for p in proposals:
+        created = _utc(p["created_at"])
+        label = f"Proposal {p['proposal_id']} · {p['status']} · run {p['run_id']} · {created}"
+        with st.expander(label, expanded=p["status"] == "pending"):
+            st.caption("Parts list: " + p["goal"].replace("\n", " / "))
+            st.markdown(_plain(p["content"]))
+            show_evidence(p["evidence"])
+            show_agent_trace(p["steps"], label=f"Trace of run {p['run_id']}")
+            if p["status"] == "pending":
+                note = st.text_input("Reviewer note (optional)", max_chars=AGENT_MAX_NOTE_CHARS,
+                                     key=f"note_{p['proposal_id']}")
+                col1, col2, _ = st.columns([1, 1, 4])
+                if col1.button("Accept", key=f"accept_{p['proposal_id']}", type="primary"):
+                    _review(p["proposal_id"], "accepted", note)
+                if col2.button("Reject", key=f"reject_{p['proposal_id']}"):
+                    _review(p["proposal_id"], "rejected", note)
+            else:
+                reviewed = _utc(p["reviewed_at"])
+                st.write(f"**{p['status'].capitalize()}** {reviewed}"
+                         + (f". Note: {p['reviewer_note']}" if p["reviewer_note"] else ""))
+
+    with st.expander("Recent agent runs, including runs that proposed nothing"):
+        if not runs:
+            st.write("No runs yet.")
+            return
+        def outcome(steps):
+            ends = [s for s in steps or [] if s.get("kind") == "end"]
+            return ends[-1].get("outcome", "") if ends else ""
+        st.dataframe(pd.DataFrame([{
+            "Run": r["run_id"],
+            "Started": _utc(r["started_at"]),
+            "Status": r["status"],
+            "Outcome": outcome(r["steps"]),
+            "Proposal": _trace_cell(r["proposal_id"]),
+            "Tokens in/out": f"{r['tokens_in']:,}/{r['tokens_out']:,}",
+            "Cost (USD)": f"{r['cost_usd']:.4f}",
+            "Parts list": r["goal"].replace("\n", " / ")[:120],
+        } for r in runs]), hide_index=True, width="stretch")
+        chosen = st.selectbox("Show the trace of run", [r["run_id"] for r in runs], key="agent_run_pick")
+        picked = next(r for r in runs if r["run_id"] == chosen)
+        show_agent_trace(picked["steps"], label=f"Trace of run {chosen}")
+
+
+def agent_view():
+    """The agent: Run button, progress, the latest result, and the proposals. Only called after
+    signed_in() is true."""
+    st.write(
+        "Enter a parts list, one item per line. The agent checks price, stock and lead time in "
+        "this data and proposes one Mouser order, grouped by manufacturer, citing the part "
+        "records it used. Commodity items may get an alternate by spec; PDUs and racks asked for "
+        "by model are never substituted. It never orders or approves anything: you accept or "
+        "reject each proposal below."
+    )
+    attribution()
+    configured = bool(os.environ.get("AGENT_DATABASE_URL", "").strip())
+    if not configured:
+        logger.warning("AGENT_DATABASE_URL is not set. Add it to .env locally, or to Render's environment.")
+        st.info(AGENT_NOT_CONFIGURED_MESSAGE)
+    used = st.session_state.get("agent_runs_used", 0)
+    at_limit = used >= AGENT_MAX_RUNS_PER_SESSION
+
+    with st.form("agent_form"):
+        goal = st.text_area("Parts list", max_chars=AGENT_MAX_GOAL_CHARS, height=140,
+                            placeholder=AGENT_PLACEHOLDER)
+        clicked = st.form_submit_button("Run agent", type="primary",
+                                        disabled=not configured or at_limit)
+    if at_limit:
+        st.info(AGENT_SESSION_LIMIT_MESSAGE)
+    else:
+        st.caption(f"Run {used + 1} of {AGENT_MAX_RUNS_PER_SESSION} this session.")
+
+    if clicked and configured and not at_limit:
+        with st.status("Running the agent...", expanded=True) as status:
+            result = run_agent(goal, progress=status.write)
+            ok = result["status"] in ("proposed", "declined")
+            status.update(label=f"Agent finished: {result['status']}",
+                          state="complete" if ok else "error", expanded=False)
+        if result["status"] not in ("refused", "not_configured"):
+            st.session_state["agent_runs_used"] = used + 1
+        st.session_state["agent_last"] = result
+        st.rerun()  # redraw so the run counter and the proposal list include this run
+
+    last = st.session_state.get("agent_last")
+    if last:
+        box = st.success if last["status"] == "proposed" else st.info
+        box(_plain(f"Last run{' ' + str(last['run_id']) if last['run_id'] else ''}: "
+                   f"{last['message']}"))
+        if last["steps"]:
+            st.caption(f"Model calls: {last['model_calls']} · Tokens in/out: "
+                       f"{last['tokens_in']:,}/{last['tokens_out']:,} · "
+                       f"Cost: ${last['cost_usd']:.4f} (free tier) · Time: {last['seconds']:.2f} s")
+            show_agent_trace(last["steps"], label="Trace of the last run")
+
+    proposals_view()
+
+
+# ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
 
@@ -653,11 +888,16 @@ def main():
     if SHOW_ASSISTANT:
         st.header("Assistant")
         if signed_in():
-            chat_view()
             if st.button("Sign out"):
                 st.session_state["signed_in"] = False
                 st.session_state["chat_history"] = []
+                st.session_state.pop("agent_last", None)
                 st.rerun()
+            chat_tab, agent_tab = st.tabs(["Chat", "Agent"])
+            with agent_tab:
+                agent_view()
+            with chat_tab:
+                chat_view()
 
     with st.expander("About this site"):
         st.markdown(

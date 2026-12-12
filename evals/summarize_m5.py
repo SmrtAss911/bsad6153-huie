@@ -2,6 +2,7 @@
 
     python evals/summarize_m5.py                       # partial counts as half (0.5)
     python evals/summarize_m5.py --partial-weight 0    # partial counts as wrong
+    python evals/summarize_m5.py --file evals/results/m6_golden.csv   # the Milestone 6 rerun
 
 It only counts the grade column you filled in; it never grades. Allowed grades:
 correct, partial, wrong, declined_correctly, should_have_declined, declined_wrongly.
@@ -10,6 +11,7 @@ How much a partial counts is your decision: say which weight you used in docs/ev
 
 import argparse
 import csv
+import statistics
 import sys
 from pathlib import Path
 
@@ -90,7 +92,8 @@ def main():
               f"{sum(tokens_out) / len(tokens_out):,.0f} out, "
               f"max {max(tokens_in):,.0f} in / {max(tokens_out):,.0f} out")
     if times:
-        print(f"Response time: average {sum(times) / len(times):.2f} s, max {max(times):.2f} s")
+        print(f"Response time: average {sum(times) / len(times):.2f} s, "
+              f"median {statistics.median(times):.2f} s, max {max(times):.2f} s")
     return 0
 
 
