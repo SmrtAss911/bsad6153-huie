@@ -233,6 +233,44 @@ python evals/summarize_m5.py                # after grading by hand: accuracy, c
 `app_reader`, pauses 3 seconds between questions and retries rate limits up to 3 times. It leaves the
 `grade` and `grade_reason` columns empty: I grade every row myself. Results: `docs/eval_m5.md`.
 
+### Run instructions (Milestone 6: agent and evaluation)
+
+The agent proposes one consolidated Mouser order for a parts list, grouped by manufacturer, each line
+citing the part records it used. It never orders or approves anything: I accept or reject each proposal on
+the site's **Agent** tab (behind the same sign-in). Design, limits and the permission proof:
+`docs/agent_design.md`.
+
+**Database, once** (Supabase SQL editor, as the owner): run `db/migrations/m6_agent.sql` (creates
+`agent_runs`, `agent_proposals` and the `agent_writer` role with its grants; safe to run again), then set
+the password in the SQL editor only: `alter role agent_writer with password '...';`.
+`db/schema.sql` and `db/roles.sql` contain the same statements for a fresh database.
+
+**Settings** (names only): `AGENT_DATABASE_URL` is the `agent_writer` connection string (same Session pooler
+host and port as `APP_DATABASE_URL`, user `agent_writer.<project-ref>`). It goes in `.env` and in Render's
+Environment settings, never in this repository. Without it, the Agent tab says the agent isn't set up and
+the rest of the site still works.
+
+**Files:** `app/agent.py` (`run_agent`, used by the site and the agent evals), `app/agent_review.py`
+(proposal list, and the site's one write: accept or reject), agent limits in `app/limits.py`.
+
+**Limits, in code:** 8 model calls, $0.10 (priced with the `PRICE_*` constants, $0 on the free tier),
+60,000 tokens and 60 seconds per run; 4 tool calls per step; 2,000 characters and 15 lines per parts list;
+5 runs per signed-in session. Stale data (older than 13 hours) stops the run before the model is called.
+
+With `.venv` active and `APP_DATABASE_URL`, `AGENT_DATABASE_URL` and `GROQ_API_KEY` in `.env`:
+
+```
+python scripts/m6_role_proofs.py                          # the four permission denials (all rolled back)
+python evals/run_agent_evals.py                           # 6 agent tasks x 2 -> evals/results/m6.csv
+python evals/summarize_m6.py                              # after grading by hand
+python evals/run_evals.py --out evals/results/m6_golden.csv   # golden questions again (m5.csv untouched)
+python evals/summarize_m5.py --file evals/results/m6_golden.csv
+python scripts/export_agent_trace.py --run-id 12          # one run's trace as a Markdown table
+```
+
+Agent eval runs write real rows: each proposed run leaves a **pending** proposal. Reject them on the Agent
+tab when done. Results: `docs/eval_report.md`, traces: `docs/agent_traces.md`, red team: `docs/red_team.md`.
+
 ## Credits
 
 <!-- Your data API's required attribution, plus any open-source code or samples you used. -->
