@@ -37,6 +37,7 @@ from limits import (
     MAX_TOKENS,
     REASONING_EFFORT,
     MAX_TOOL_ROUNDS,
+    FORCE_TOOL_FIRST,
     NOT_CONFIGURED_MESSAGE,
     PRICE_INPUT_PER_MTOK,
     PRICE_OUTPUT_PER_MTOK,
@@ -255,13 +256,20 @@ def answer_question(question, history=None, client=None):
     messages.append({"role": "user", "content": question})
 
     try:
-        for _ in range(MAX_TOOL_ROUNDS):
+        for round_number in range(MAX_TOOL_ROUNDS):
             extra = {"reasoning_effort": REASONING_EFFORT} if "gpt-oss" in model else {}
+            # M6 fix for the most common golden failure ("wrong tool": answered without a data
+            # lookup): the first call must use a tool; later calls may answer.
+            # Freshness already ran in code, so the forced call offers only the data tools.
+            forced = FORCE_TOOL_FIRST and round_number == 0
+            tool_choice = "required" if forced else "auto"
+            tools = [t for t in chat_tools.TOOL_SCHEMAS
+                     if t["function"]["name"] != "get_data_freshness"] if forced else chat_tools.TOOL_SCHEMAS
             response = client.chat.completions.create(
                 model=model,
                 messages=messages,
-                tools=chat_tools.TOOL_SCHEMAS,
-                tool_choice="auto",
+                tools=tools,
+                tool_choice=tool_choice,
                 max_tokens=MAX_TOKENS,
                 temperature=TEMPERATURE,
                 **extra,

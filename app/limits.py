@@ -20,6 +20,7 @@ REASONING_EFFORT = "low"        # gpt-oss models only: keeps reasoning short so 
 MAX_MESSAGES_PER_SESSION = 20   # questions one browser session may ask
 MAX_QUESTION_CHARS = 1000       # longer questions are refused before the model is called
 MAX_TOOL_ROUNDS = 4             # model calls that may ask for tools before the loop stops
+FORCE_TOOL_FIRST = True         # M6 fix: the first model call must call a data tool (tool_choice="required"), so the bot looks before it answers
 MAX_HISTORY_MESSAGES = 6        # earlier chat turns sent with a new question (bounds tokens)
 MAX_TOOL_ROWS = 50              # most rows any tool returns
 MAX_DESCRIPTION_CHARS = 120     # part descriptions are trimmed to this in tool results

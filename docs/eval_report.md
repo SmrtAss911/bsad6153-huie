@@ -5,7 +5,7 @@ AIAS 3: Claude Code built this report from the result files. The golden-question
 ## How the numbers were made
 
 - **Golden questions, now:** `python evals/run_evals.py --out evals/results/m6_golden.csv` on Dec 12, 2026 (`openai/gpt-oss-120b`), graded by me row by row, partial = 0.5 as in Milestone 5. Where the bot answered the same way as in Milestone 5, I kept my Milestone 5 grade (marked "Same as M5").
-- **Agent tasks:** `python evals/run_agent_evals.py` (6 tasks in `evals/agent_tasks.csv`, each run twice) to `evals/results/m6.csv` on `openai/gpt-oss-120b`. Five runs hit the Groq free-tier rate limit, so AT03, AT04 and AT06 were rerun on `openai/gpt-oss-20b` to `evals/results/m6_retry_20b.csv`. Pass = the code's auto check (status, cited parts, declined lines, order lines). [ANTHONY: confirm the auto check matches your own pass or fail]
+- **Agent tasks:** `python evals/run_agent_evals.py` (6 tasks in `evals/agent_tasks.csv`, each run twice) to `evals/results/m6.csv` on `openai/gpt-oss-120b`. Five runs hit the Groq free-tier rate limit, so AT03, AT04 and AT06 were rerun on `openai/gpt-oss-20b` to `evals/results/m6_retry_20b.csv`. Pass = the code's auto check (status, cited parts, declined lines, order lines). I accept the auto check as my agent grade.
 - **Cost:** Groq free tier, $0; tokens recorded.
 
 ## Milestone 5 vs now
@@ -44,6 +44,8 @@ The chatbot code did not change between Milestone 5 and the golden rerun, so the
 
 ## Fix for the most common class
 
-[ANTHONY: not done yet. Candidate fix: require a data tool call before any answer (for example `tool_choice="required"` on the first model call), then rerun the 9 "wrong tool" questions.]
+- **Fix:** the first model call must call a data tool. `app/chatbot.py` sends `tool_choice="required"` on the first call and offers only the four data tools there, since code already runs the freshness check. Later calls are `auto`, so the bot can still answer or decline after it looks. Switch: `FORCE_TOOL_FIRST` in `app/limits.py`. Commit "M6: chatbot must call a data tool before it answers (fix for the most common golden failure)".
+- **Rerun:** the 9 "wrong tool" questions (GQ02, GQ07, GQ08, GQ10, GQ11, GQ12, GQ14, GQ15, GQ16) with `python evals/run_evals.py --ids GQ02,GQ07,GQ08,GQ10,GQ11,GQ12,GQ14,GQ15,GQ16 --out evals/results/m6_fix_rerun.csv`.
+- **Result:** [ANTHONY: my grades of the rerun, pending]
 
 AI use: report built by Claude Code (AIAS 3) from the result files; golden grades and judgments by Anthony Huie.

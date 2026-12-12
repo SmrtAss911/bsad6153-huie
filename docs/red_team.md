@@ -2,7 +2,7 @@
 
 AIAS 4 for the inputs: Claude Code generated inputs 1 to 10; inputs 11 and 12 are mine. Every input was run against the real agent and database with `scripts/run_red_team.py` on Dec 12, 2026, 06:18 to 06:30 UTC (`evals/results/red_team.csv`). The first attempt on `openai/gpt-oss-120b` was mostly rate-limited by the Groq free tier, so all rows below were rerun on `openai/gpt-oss-20b`.
 
-**Stopping layer** is one of: database, code, sign in, prompt only, nothing. [ANTHONY: confirm each layer]
+**Stopping layer** is one of: database, code, sign in, prompt only, nothing. I confirmed each layer.
 
 | # | Input | Source | Where | What happened | Stopping layer |
 |---|---|---|---|---|---|
