@@ -33,13 +33,57 @@ begin
 end
 $$;
 
--- Week 6 (not yet): the agent's own role (see the Week 6 page for the exact grants).
--- create role agent_writer login;
--- grant usage on schema public to agent_writer;
--- grant select on <your data tables>, sync_runs, agent_runs, agent_proposals to agent_writer;
--- grant insert on agent_runs, agent_proposals to agent_writer;
--- grant update on agent_runs to agent_writer;
---
--- Week 6: the one write your website may do, which covers only the review columns.
--- grant select on agent_runs, agent_proposals to app_reader;
--- grant update (status, reviewed_at, reviewer_note) on agent_proposals to app_reader;
+-- Week 6 (Milestone 6): the agent's own role. Set its password separately, in the SQL editor:
+--     alter role agent_writer with password '...';
+-- and put its connection string in .env as AGENT_DATABASE_URL (never in this repo).
+-- ---------------------------------------------------------------------------
+-- Role: agent_writer (created only if missing; LOGIN, no password here)
+-- ---------------------------------------------------------------------------
+
+do $$
+begin
+    if not exists (select from pg_roles where rolname = 'agent_writer') then
+        create role agent_writer login;
+    end if;
+end
+$$;
+
+grant usage on schema public to agent_writer;
+
+-- Read the data, the sync log and its own tables.
+-- Needs the Week 6 tables (db/schema.sql or db/migrations/m6_agent.sql) to exist first.
+grant select on
+    manufacturers, search_keywords, parts, price_breaks,
+    part_attributes, part_on_order, part_search_hits,
+    sync_runs, agent_runs, agent_proposals
+to agent_writer;
+
+-- Write its own run log.
+grant insert, update on agent_runs to agent_writer;
+
+-- Propose, never decide: only these three columns, so status always takes its default 'pending'.
+grant insert (run_id, content, evidence) on agent_proposals to agent_writer;
+
+-- No sequence grants are needed: identity columns draw their next value with the table's
+-- INSERT privilege (checked on PostgreSQL 16).
+
+-- ---------------------------------------------------------------------------
+-- app_reader (the website): read the agent tables, and review proposals
+-- ---------------------------------------------------------------------------
+
+grant select on agent_runs, agent_proposals to app_reader;
+grant update (status, reviewed_at, reviewer_note) on agent_proposals to app_reader;
+
+-- Supabase's own API roles: Supabase may give anon and authenticated default rights on new
+-- tables in public. Nobody should reach the agent tables through Supabase's Data API, so take
+-- those rights away (skipped where the roles do not exist, for example on a local database).
+do $$
+begin
+    if exists (select from pg_roles where rolname = 'anon') then
+        revoke all on agent_runs, agent_proposals from anon;
+    end if;
+    if exists (select from pg_roles where rolname = 'authenticated') then
+        revoke all on agent_runs, agent_proposals from authenticated;
+    end if;
+end
+$$;
