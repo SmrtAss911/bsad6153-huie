@@ -67,3 +67,67 @@ A wrong answer could mean the wrong part, overpaying (tariffs not in the listed 
 *AI use: parts of this brief were drafted with Claude (Anthropic) from my baseline log and repo and checked against provider pricing pages. Scorecard ratings, reasons, plans, targets and the conclusion are mine.*
 
 **Sources (checked 2026-11-13):** [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [Anthropic spend limits](https://platform.claude.com/docs/en/api/rate-limits) · [Supabase pricing](https://supabase.com/pricing) · [Render free tier](https://render.com/docs/free) · [Mouser Search API](https://www.mouser.com/api-search/)
+
+---
+
+## 7.3 Governance and user test review (December 11, 2026)
+
+**What exists today:** the data layer only. Mouser API → scheduled sync (GitHub Actions) → Supabase Postgres → read-only `app_reader` role → public Streamlit site on Render. The Milestone 5 chatbot and Milestone 6 agent were not built, so there is no LLM, no proposals table and no sign-in.
+
+### A. Permissions matrix
+| Action | Automatic / Needs human approval / Never | Enforced by | Evidence |
+|---|---|---|---|
+| Read parts data and sync history | Automatic (website, status script, golden checker) | Database: `app_reader` has SELECT only; the app opens a read-only connection | db/roles.sql; `_connect()` in app/streamlit_app.py; docs/app_verification.md (SELECT works, INSERT and DELETE denied, Dec 4) |
+| Insert, change or delete parts data | Never for the website; scheduled sync job only | Database: only the owner role can write; the owner credential is never on Render | db/roles.sql; README deploy notes (only APP_DATABASE_URL on Render) |
+| Call the Mouser API | Scheduled or manual sync only | Code: key stays server side (`.env`, GitHub secret); 250-call cap per run | ingest/sync.py `MAX_CALLS`; .github/workflows/sync.yml |
+| Place an order, send a quote request or email | Never | Not built; no code path exists | Repository has no ordering or email code |
+| Create or approve proposals | Not applicable (agent not built) | Agent role commented out | db/roles.sql (Week 6 block commented) |
+| Use a chatbot | Not applicable (chatbot not built) | `SHOW_ASSISTANT = False` | app/streamlit_app.py |
+| Show information about real people | Never | Data model holds parts only | db/schema.sql (no person tables) |
+| Spend money | Never; every service is on a free plan | No paid plan or LLM key in production | render.yaml (free plan); Supabase and Actions free plans |
+
+**Prompt-only rules:** none today. There is no LLM in production, so every rule above is enforced by a database grant or by code that does not exist. When a chatbot is added, its decline rules must be checked in code, not only in the prompt.
+
+**Highest-harm action:** a write or delete against the parts data, which would show buyers wrong specs or stock. What stops it: the website can only connect as `app_reader` with SELECT, over a read-only connection, and the owner credential lives only in my `.env` and a GitHub Actions secret. How I know: the Dec 4 read-only test, where INSERT and DELETE were denied (docs/app_verification.md).
+
+**Second risk, found and fixed Dec 11:** scheduled runs failed the Freshness check from Nov 22 because the GitHub Actions secret `APP_DATABASE_URL` held a pasted command instead of the database URL. Sync kept working, but the site showed a stale warning. Replaced the secret on Dec 11. Manual runs #46 and #47 that evening passed both the Sync and Freshness check steps.
+
+**Signed-out visitor:** the site has no sign-in. Anyone can open the three read-only views (PDUs, racks, cables), see the freshness banner and follow "View on Mouser" links. They cannot change anything.
+
+### B. Usage log analysis (my words; counts copied from docs/usage_log.md and docs/baseline_log.md)
+| | Baseline log | Usage log |
+|---|---|---|
+| Real uses | 6 entries, reconstructed | 1 (Nov 25) |
+| Time per decision | Minutes to hours hands-on, plus days waiting on vendor quotes | Under 1 minute |
+| Confidence | Mostly 5 (values 5, 5, 4, 5, 5, 2) | 5 |
+| What I used | Google and vendor email | Claude as a front end to my database |
+
+In my words: "The only moment I didn't trust the answer is when some of the wording that came over automatically from the lookups, stuff that I didn't put in, that Mouser or the sources put in, just wasn't clear enough, and so I had to do an additional validation to make sure, and that additional validation then made it right in my mind. The wording was fine, it was factually correct. It was just a little ambiguous. So I wanted to independently search, which I did, and it came out fine."
+
+Times it was wrong: none found.
+
+### C. First-time user test
+Not completed. My partner was **Onur Akyol**. We agreed on Tuesday evening (Dec 8), but my work travel got in the way and the session did not happen. I asked again on Dec 11 by Canvas message and email. See docs/user_test.md.
+
+### D. Scorecard version 2
+| Factor | 4.3 | Now | Evidence for change |
+|---|---|---|---|
+| Real user and workflow | Yellow | Yellow | Still only me, one logged use |
+| Data access | Green | Yellow | About 400 of 1,000 Mouser calls a day, not the 68 I estimated. Office use needs Mouser's consent |
+| Data understanding | Red | Yellow | Gaps measured and shown on the site (110 of 147 in-stock power strips state no amp rating) |
+| Freshness and monitoring | Yellow | Yellow | Automated twice a day; a bad secret made the check fail Nov 22 to Dec 11; fixed Dec 11, runs #46 and #47 green |
+| Grounding | Red | Red | Chatbot not built |
+| Bounded autonomy | Green | Green | Read-only role and connection verified Dec 4; no agent |
+| Evaluation | Green | Yellow | Data checks pass; no chatbot or agent evaluation |
+| Measured value and cost | Yellow | Red | One logged use; baseline not timed |
+| Adoption | Yellow | Red | No user test; license unresolved |
+| Governance and accountability | Green | Yellow | One owner, no backup; Mouser storage terms unresolved |
+
+**Most worried about:** measured value and adoption. One logged use and no user test is not enough evidence to offer this to other buyers.
+
+### E. Revised value hypothesis (my words)
+The target (no wrong-part orders, a budgetary number in under 15 minutes): "It's definitely realistic. I wouldn't say too modest or wrong."
+
+Where the value comes from: "The value is definitely in the speed and accuracy."
+
+*AI use (7.3): Parts A and D were drafted with Claude from my repository and checked against it. Parts B, C and E are my own words.*
