@@ -9,12 +9,15 @@ Rules this file follows:
   * Every user value goes into SQL as a %s parameter, never pasted into the SQL text.
   * It never selects parts.raw (Mouser's full API response).
   * Anything that spends money (the chatbot) or acts (the agent) sits behind the sign-in.
+  * The chatbot (Milestone 5) is app/chatbot.py; its tools are app/chat_tools.py and its
+    limits are app/limits.py. The chat box shows only when signed_in() is true.
 
 The page is drawn in main(), so the query functions can be imported for testing
 without drawing the page.
 """
 
 import hmac
+import json
 import logging
 import os
 import re
@@ -26,6 +29,9 @@ import pandas as pd
 import psycopg
 import streamlit as st
 from dotenv import load_dotenv
+
+from chatbot import answer_question
+from limits import MAX_MESSAGES_PER_SESSION, MAX_QUESTION_CHARS, SESSION_LIMIT_MESSAGE
 
 # Locally, secrets come from .env. On Render they come from the service's environment settings.
 load_dotenv()
@@ -57,8 +63,9 @@ UNAVAILABLE_MESSAGE = "The data is unavailable right now. Please try again in a 
 NOT_AVAILABLE_MESSAGE = "Data is not available right now."
 NO_MATCH_MESSAGE = "No parts match."
 
-# The Assistant section (sign-in, chatbot, agent) stays hidden until Milestone 5.
-SHOW_ASSISTANT = False
+# The Assistant section (sign-in, chatbot) is on from Milestone 5. The chat itself still
+# shows only to signed-in visitors.
+SHOW_ASSISTANT = True
 
 
 # ---------------------------------------------------------------------------
@@ -534,6 +541,86 @@ def signed_in():
 
 
 # ---------------------------------------------------------------------------
+# Chatbot (Milestone 5): shown only when signed in
+# ---------------------------------------------------------------------------
+
+def _plain(text):
+    """Streamlit reads $...$ as math, so prices like $7.27 would vanish. Escape the dollar signs."""
+    return text.replace("$", "\\$")
+
+
+def show_trace(trace):
+    """Under each answer: tool calls with arguments, row counts, IDs, tokens, cost and time."""
+    with st.expander("Trace"):
+        st.caption(
+            f"Model: {trace['model']} · Outcome: {trace['outcome']} · "
+            f"Model calls: {trace['model_calls']} · "
+            f"Tokens in/out: {trace['input_tokens']:,}/{trace['output_tokens']:,} · "
+            f"Cost: ${trace['cost_usd']:.4f} (free tier) · "
+            f"Response time: {trace['response_seconds']:.2f} s"
+        )
+        if not trace["tool_calls"]:
+            st.write("No tools ran for this answer.")
+            return
+        st.dataframe(
+            pd.DataFrame([
+                {
+                    "Tool": c["tool"],
+                    "Called by": c["called_by"],
+                    "Arguments": json.dumps(c["arguments"], default=str),
+                    "Rows": c["row_count"],
+                    "Total matching": "" if c["total_matching"] is None else str(c["total_matching"]),
+                    "IDs": ", ".join(str(i) for i in c["ids"][:20])
+                           + (f" (+{len(c['ids']) - 20} more)" if len(c["ids"]) > 20 else ""),
+                    "Data as of": c["data_as_of"] or "",
+                    "Error": c["error"] or "",
+                }
+                for c in trace["tool_calls"]
+            ]),
+            hide_index=True,
+            width="stretch",
+        )
+
+
+def chat_view():
+    """The chat box. Only called after signed_in() is true."""
+    st.write(
+        "Ask about the PDUs, racks and cables in this data. Answers come only from the database, "
+        "with their sources. It looks things up; it does not recommend or order parts."
+    )
+    attribution()
+    history = st.session_state.setdefault("chat_history", [])
+    for turn in history:
+        with st.chat_message(turn["role"]):
+            st.markdown(_plain(turn["content"]))
+            if turn.get("trace"):
+                show_trace(turn["trace"])
+
+    asked = sum(1 for t in history if t["role"] == "user")
+    if asked >= MAX_MESSAGES_PER_SESSION:
+        st.info(SESSION_LIMIT_MESSAGE)
+        return
+    st.caption(f"Question {asked + 1} of {MAX_MESSAGES_PER_SESSION} this session.")
+
+    question = st.chat_input("Ask about PDUs, racks or cables", max_chars=MAX_QUESTION_CHARS)
+    if not question:
+        return
+    with st.chat_message("user"):
+        st.markdown(_plain(question))
+    with st.chat_message("assistant"):
+        with st.spinner("Looking it up..."):
+            # Only role and text go back to the model, never earlier traces.
+            result = answer_question(
+                question, [{"role": t["role"], "content": t["content"]} for t in history]
+            )
+        st.markdown(_plain(result["answer"]))
+        show_trace(result["trace"])
+    history.append({"role": "user", "content": question})
+    history.append({"role": "assistant", "content": result["answer"], "trace": result["trace"]})
+    st.rerun()  # redraw from history so the question counter and chat box are current
+
+
+# ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
 
@@ -566,9 +653,10 @@ def main():
     if SHOW_ASSISTANT:
         st.header("Assistant")
         if signed_in():
-            st.write("The assistant is not available yet.")
+            chat_view()
             if st.button("Sign out"):
                 st.session_state["signed_in"] = False
+                st.session_state["chat_history"] = []
                 st.rerun()
 
     with st.expander("About this site"):
