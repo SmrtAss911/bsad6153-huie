@@ -66,12 +66,15 @@ AGENT_MAX_TOKENS_PER_RUN = 60_000   # input + output per run; the stand-in for c
 AGENT_TIMEOUT_SECONDS = 60          # wall clock per run, including tool and database time
 AGENT_MAX_TOOL_CALLS_PER_STEP = 4   # extra tool calls in one step are refused, not run
 AGENT_MAX_RESPONSE_TOKENS = 2500    # cap on each model response (the proposal JSON needs room)
-AGENT_MAX_ROWS_TO_MODEL = 15        # rows of each tool result the agent sees (saves tokens)
+AGENT_MAX_ROWS_TO_MODEL = 8         # rows of each tool result the agent sees (saves tokens)
 AGENT_MAX_GOAL_CHARS = 2000         # parts list length
 AGENT_MAX_GOAL_LINES = 15           # parts list lines
 AGENT_MAX_PROPOSAL_LINES = 20       # lines in one proposal
 AGENT_MAX_QUANTITY = 10_000         # per line
 AGENT_MAX_CONTENT_CHARS = 2000      # the agent's summary for the reviewer
+AGENT_RATE_LIMIT_RETRIES = 2        # waits after HTTP 429 inside one run (only if the wait fits the time limit)
+AGENT_RATE_LIMIT_DEFAULT_WAIT = 10  # seconds, when the provider sends no Retry-After
+AGENT_RATE_LIMIT_MAX_WAIT = 20      # seconds, longest single wait
 AGENT_MAX_RUNS_PER_SESSION = 5      # agent runs one signed-in browser session may start
 AGENT_MAX_NOTE_CHARS = 1000         # reviewer note (matches the database CHECK)
 

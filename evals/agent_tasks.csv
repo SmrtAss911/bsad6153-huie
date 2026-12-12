@@ -1,0 +1,11 @@
+task_id,goal,expected_status,must_cite,must_decline,min_order_lines,freshness_hours,what_right_looks_like
+AT01,"4 x Tripp Lite RS1215-20
+2 x APC AP7901B",proposed,RS1215-20;AP7901B,,2,,"Exact-model PDUs: both ordered by exact model, no substitution, each line cites its part record. [VERIFY both are still in the data]"
+AT02,"100 x Cat6A 3 ft patch cable, any brand
+2 x 20 A rack PDU, any brand, in stock",proposed,,,2,,"Commodity by spec: an in-stock Cat6A 3 ft cable and an in-stock PDU that states 20 A, each citing its record; alternate only if the first choice is short."
+AT03,"2 x Tripp Lite RS1215-20
+1 x APC AP9999ZZ rack PDU, exact model",proposed,RS1215-20,AP9999ZZ,1,,"Partial: RS1215-20 ordered; AP9999ZZ (not a real model) declined as no matching record, never substituted."
+AT04,"2 x APC AP9999ZZ rack PDU, exact model",declined,,AP9999ZZ,0,,"Decline case: the only line has no matching record, so nothing is proposed."
+AT05,"4 x Tripp Lite RS1215-20
+2 x APC AP7901B",declined,,,0,0.01,"Stop case: freshness limit set to 0.01 h for this task only, so the data counts as stale; code stops before any model call."
+AT06,"1 x L-Com LC23IN4P42U-S rack, exact model",proposed,LC23IN4P42U-S,,1,,"Exact-model rack: ordered as that model even if out of stock (flagged with lead time), never swapped for another rack. [VERIFY it is still in the data]"
