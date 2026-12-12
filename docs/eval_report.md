@@ -49,6 +49,18 @@ The chatbot code did not change between Milestone 5 and the golden rerun, so the
 - **Second rerun** (`evals/results/m6_fix_rerun2.csv`): all 9 answered, but only 3 used a parts tool (GQ02, GQ08, GQ14). The other 6 called `get_data_freshness` to satisfy the reminder, likely because the prompt said "call get_data_freshness first".
 - **Tightened:** the model no longer sees `get_data_freshness` (code already runs it and adds the stale warning), and the prompt now says to call the data tool that fits before answering.
 - **Final rerun:** the 9 "wrong tool" questions (GQ02, GQ07, GQ08, GQ10, GQ11, GQ12, GQ14, GQ15, GQ16) with `python evals/run_evals.py --ids GQ02,GQ07,GQ08,GQ10,GQ11,GQ12,GQ14,GQ15,GQ16 --out evals/results/m6_fix_rerun3.csv`.
-- **Result:** [ANTHONY: my grades of the rerun, pending]
+- **Result, graded by me** (`evals/results/m6_fix_rerun3.csv`, `python evals/summarize_m5.py --file evals/results/m6_fix_rerun3.csv`):
+
+| The 9 "wrong tool" questions | Before the fix (golden rerun) | After the fix |
+|---|---|---|
+| Correct | 0 | 1 (GQ02) |
+| Partial | 2 | 1 (GQ12) |
+| Wrong | 1 | 1 (GQ08) |
+| Declined correctly | 0 | 1 (GQ14) |
+| Declined wrongly | 6 | 5 |
+| Used a parts tool | 0 of 9 | 2 of 9 (GQ02, GQ12) |
+
+- **All 18 golden questions with these 9 regraded:** 8.5 of 18 = 47.2% (was 38.9%); answerable 4.5 of 13 = 34.6% (was 30.8%); should decline handled right 4 of 5 (was 3 of 5). GQ14 moved to declined correctly because I followed the golden label this time; without that change it is 7.5 of 18 = 41.7%.
+- **What is left:** the bot now looks before it answers only some of the time, and still declines when no tool fits. GQ10 (SFPs) and GQ11 (tariffs) have no tool that searches that data, so the next fix is broader tools, which matches my Milestone 5 finding.
 
 AI use: report built by Claude Code (AIAS 3) from the result files; golden grades and judgments by Anthony Huie.
