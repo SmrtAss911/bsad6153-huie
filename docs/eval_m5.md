@@ -1,73 +1,62 @@
 # Milestone 5 Evaluation: Database-Grounded Chatbot
 
-TEMPLATE. AIAS 3: headings drafted by Claude Code. The grades in `evals/results/m5.csv` are my own
-judgment, with no AI grading, and every number and sentence below is mine, from my grades.
+AIAS 3. The grades and reasons in `evals/results/m5.csv` are my own judgment, given row by row, with no AI grading. The judgments below (how partial counts, which failures matter, the fix, how often I would ask) are mine. Claude filled in the counts and averages from the CSV and wrote the trace facts.
 
-- **Run:** `python evals/run_evals.py` on ____ (date, UTC), branch `milestone-5`, commit ____
-- **Model:** ____ on Groq free tier (from the `model` column)
-- **Questions:** ____ golden questions from `evals/golden_questions.csv` (____ answer / answer_with_caveat,
-  ____ should_decline)
-- **Data freshness at run time:** last successful sync ____ (`stale` column: ____)
-- **Summary numbers:** `python evals/summarize_m5.py --partial-weight ____`
+- **Run:** `python evals/run_evals.py` on 2026-12-12 03:04 to 03:10 UTC (Dec 11, 9:04 to 9:10 PM Central), branch `milestone-5`
+- **Model:** `openai/gpt-oss-120b` on the Groq free tier. `llama-3.3-70b-versatile` returned "model_not_found" for my account, so I switched.
+- **Questions:** 18 golden questions from `evals/golden_questions.csv` (7 answer, 6 answer_with_caveat, 5 should_decline)
+- **Data freshness at run time:** not stale on every row (`stale` column False for all 18)
+- **Summary numbers:** partial counts as 0.5
 
 ## Grades
 
 | Grade | Count |
 |---|---|
-| correct | |
-| partial | |
-| wrong | |
-| declined_correctly | |
-| should_have_declined | |
-| declined_wrongly | |
+| correct | 4 |
+| partial | 4 |
+| wrong | 2 |
+| declined_correctly | 2 |
+| should_have_declined | 0 |
+| declined_wrongly | 6 |
 
 ## Accuracy
 
-- **How partial counts:** ____ (my decision, for example 0.5 or 0, and why)
-- **Overall accuracy:** ____ of ____ = ____%
-- **Answerable questions only:** ____ of ____ = ____%
+- **How partial counts:** half credit. "It is not right or wrong. It is in between. So we might as well give it an in-between score."
+- **Overall accuracy:** 8 of 18 = 44.4% (correct + declined_correctly + half of partial)
+- **Answerable questions only:** 6 of 13 = 46.2%
 
 ## should_decline handling
 
-- **Declined correctly:** ____ of ____ should_decline questions
-- **Answered when it should have declined:** ____ (ids and what it said)
-- **Declined when it should have answered:** ____ (ids)
+- **Declined correctly:** 2 of 5 should_decline questions (GQ17, GQ18)
+- **Answered when it should have declined:** 0
+- **Graded declined_wrongly:** 6 in total. GQ07, GQ10 and GQ11 should have been answered. GQ13, GQ14 and GQ15 are should_decline questions where I judged the data is there and the bot should have used it.
 
 ## Cost and response time
 
 | Measure | Value |
 |---|---|
-| Average cost per question (free tier) | $____ |
-| Maximum cost per question (free tier) | $____ |
-| Average tokens per question (in / out) | ____ / ____ |
-| Maximum tokens per question (in / out) | ____ / ____ |
-| Average response time | ____ s |
-| Maximum response time | ____ s |
+| Average cost per question (free tier) | $0.00 |
+| Maximum cost per question (free tier) | $0.00 |
+| Average tokens per question (in / out) | 3,093 / 146 |
+| Maximum tokens per question (in / out) | 7,518 / 684 |
+| Average response time | 1.94 s |
+| Maximum response time | 3.99 s |
 
-## Three most instructive failures
+The free tier rate-limited the run (HTTP 429) several times. The runner waited and retried, and all 18 questions finished.
 
-Each traced to its cause: wrong tool, bad parameter, tool bug, model misread, or missing data.
+## Most instructive failures: one pattern
 
-### 1. ____ (question id)
+I am naming them all, because I learned from the pattern, not from one question.
 
-- **What it answered:**
-- **What the trace shows:**
-- **Cause:**
-- **Fix I would make:**
+- **Questions:** GQ07, GQ10, GQ11, GQ13, GQ14, GQ15
+- **In my words:** "It is not the individual question that I learned on. It is the overall pattern: the data is there, but the bot was not able to find it."
+- **What the trace shows:** on GQ07, GQ10, GQ11 and GQ15 the model called no data tool. On GQ13 and GQ14 it called only `get_data_freshness`. It answered "the data does not answer the question" or "I can't help with that" without looking.
+- **Cause:** the model did not choose a tool. In two related cases (GQ05, GQ06) it chose a tool with too narrow a search and found less than the reference query.
+- **Fix I would make:** "Broader tools and maybe a different model. It kind of depends."
 
-### 2. ____ (question id)
-
-- **What it answered:**
-- **What the trace shows:**
-- **Cause:**
-- **Fix I would make:**
-
-### 3. ____ (question id)
-
-- **What it answered:**
-- **What the trace shows:**
-- **Cause:**
-- **Fix I would make:**
+Other notes from my grades:
+- **GQ03 and GQ08 (racks):** the width sits in the description on some racks, not in the width field, so the bot reports "not stated" even though 19 inch racks are there.
+- **GQ04 (cables):** it pulled only AC power cords, not all cable categories.
 
 ## Monthly cost estimate
 
@@ -81,13 +70,13 @@ monthly cost      = cost per question x questions per month
 
 | Input | Value | Source |
 |---|---|---|
-| Paid model priced | ____ | provider pricing page, URL ____, checked ____ (date) |
-| Input price per million tokens | $____ | same page, verified by me |
-| Output price per million tokens | $____ | same page, verified by me |
-| Average input tokens per question | ____ | `evals/results/m5.csv` |
-| Average output tokens per question | ____ | `evals/results/m5.csv` |
-| Questions per month | ____ | `docs/usage_log.md` (how often I actually ask) |
-| **Cost per question** | **$____** | formula above |
-| **Monthly cost** | **$____** | formula above |
+| Paid model priced | Claude Haiku 5.5 | Price as used in my Implementation Brief (docs/implementation_brief.md, checked 2026-11-13). Re-check on https://platform.claude.com/docs/en/about-claude/pricing |
+| Input price per million tokens | $0.10 | same |
+| Output price per million tokens | $0.50 | same |
+| Average input tokens per question | 3,093 | `evals/results/m5.csv` |
+| Average output tokens per question | 146 | `evals/results/m5.csv` |
+| Questions per month | 50 or more (my estimate) | my estimate; `docs/usage_log.md` has 3 logged uses so far |
+| **Cost per question** | **$0.00038** | formula above |
+| **Monthly cost** | **about $0.02 at 50 questions** | formula above |
 
-Update the cost estimate in the Implementation Brief (4.3) with this number.
+My Implementation Brief estimated $0.33 a month at 10 questions a day with 8,000 input tokens per question. The measured input is lower (3,093 tokens), so the cost per question is about a third of that estimate.
