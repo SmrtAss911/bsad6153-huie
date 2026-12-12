@@ -46,7 +46,9 @@ The chatbot code did not change between Milestone 5 and the golden rerun, so the
 
 - **First try:** `tool_choice="required"` on the first model call. Groq returned HTTP 400 for all 9 questions (`evals/results/m6_fix_rerun.csv`, all `provider_error`), so I replaced it.
 - **Fix:** if the model answers before any data lookup, code reminds it once to call the data tool that fits, then accepts whatever it says next (`app/chatbot.py`, switch `FORCE_TOOL_FIRST` and text `LOOKUP_NUDGE` in `app/limits.py`). The trace marks a reminded answer with `nudged`. A 400 now also logs Groq's error code, without the message text.
-- **Rerun:** the 9 "wrong tool" questions (GQ02, GQ07, GQ08, GQ10, GQ11, GQ12, GQ14, GQ15, GQ16) with `python evals/run_evals.py --ids GQ02,GQ07,GQ08,GQ10,GQ11,GQ12,GQ14,GQ15,GQ16 --out evals/results/m6_fix_rerun2.csv`.
+- **Second rerun** (`evals/results/m6_fix_rerun2.csv`): all 9 answered, but only 3 used a parts tool (GQ02, GQ08, GQ14). The other 6 called `get_data_freshness` to satisfy the reminder, likely because the prompt said "call get_data_freshness first".
+- **Tightened:** the model no longer sees `get_data_freshness` (code already runs it and adds the stale warning), and the prompt now says to call the data tool that fits before answering.
+- **Final rerun:** the 9 "wrong tool" questions (GQ02, GQ07, GQ08, GQ10, GQ11, GQ12, GQ14, GQ15, GQ16) with `python evals/run_evals.py --ids GQ02,GQ07,GQ08,GQ10,GQ11,GQ12,GQ14,GQ15,GQ16 --out evals/results/m6_fix_rerun3.csv`.
 - **Result:** [ANTHONY: my grades of the rerun, pending]
 
 AI use: report built by Claude Code (AIAS 3) from the result files; golden grades and judgments by Anthony Huie.
