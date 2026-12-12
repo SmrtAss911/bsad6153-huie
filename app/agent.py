@@ -646,6 +646,20 @@ def run_agent(goal, client=None, progress=None):
                     if choice.finish_reason == "length":
                         return finish("stopped", "response_length_limit", AGENT_STOPPED_MESSAGE.format(
                             limit="response length"))
+                    text = (message.content or "")
+                    # Fix from the run 9 trace (Dec 11): the model wrote the whole proposal as JSON
+                    # text instead of calling save_proposal, so nothing was saved. When the text looks
+                    # like a proposal, code reminds the model once to use the tool. Limits still apply.
+                    if (not state.get("_nudged") and
+                            any(k in text for k in ('"content"', '"evidence"', "save_proposal"))):
+                        state["_nudged"] = True
+                        log({"kind": "nudge", "step": step_no, "called_by": "code",
+                             "reason": "proposal written as text; reminded the model to call save_proposal"})
+                        messages.append({"role": "assistant", "content": text})
+                        messages.append({"role": "user", "content": (
+                            "You wrote the proposal as text, so nothing was saved. Call the "
+                            "save_proposal tool now with that content and evidence. Do not answer in text.")})
+                        continue
                     return finish("declined", "no_proposal",
                                   "The agent finished without proposing an order. "
                                   + ((message.content or "").strip()[:AGENT_MAX_CONTENT_CHARS]))
