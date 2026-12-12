@@ -1,0 +1,8 @@
+﻿task_id,repeat,goal,expected_status,status,outcome,status_ok,must_cite,cited_part_numbers,must_cite_ok,must_decline,declined_requests,must_decline_ok,min_order_lines,order_lines,order_lines_ok,auto_check,consistent_with_repeat_1,run_id,proposal_id,model_calls,steps,tokens_in,tokens_out,cost_usd,seconds,attempts,model,message,run_at_utc,grade,grade_reason
+AT01,1,"4 x Tripp Lite RS1215-20
+2 x APC AP7901B",proposed,declined,no_proposal,False,RS1215-20;AP7901B,,False,,,True,2,0,False,fail,,9,,4,10,7125,327,0.000000,5.80,1,openai/gpt-oss-120b,"The agent finished without proposing an order. {
+  ""content"": ""The proposal includes the requested Tripp Lite RS1215-20 and APC AP7901B power outlet strips in the exact quantities specified. Both parts are available in stock, so they can be ordered directly. No substitutions are needed."",
+  ""evidenc",2026-12-12 04:34:32,,
+AT03,1,"2 x Tripp Lite RS1215-20
+1 x APC AP9999ZZ rack PDU, exact model",proposed,proposed,proposal_saved,True,RS1215-20,RS1215-20;545-RS1215-20,True,AP9999ZZ,"1 x APC AP9999ZZ rack PDU, exact model",True,1,1,True,pass,,10,2,4,14,6983,344,0.000000,21.88,1,openai/gpt-oss-120b,Proposal 2 saved as pending. Accept or reject it below.,2026-12-12 04:35:14,,
+AT04,1,"2 x APC AP9999ZZ rack PDU, exact model",declined,declined,all_lines_declined,True,,,True,AP9999ZZ,"2 x APC AP9999ZZ rack PDU, exact model",True,0,0,True,pass,,11,,4,15,6578,238,0.000000,28.60,1,openai/gpt-oss-120b,"Every line was declined, so there is no order to propose. Line 1: 2 x APC AP9999ZZ rack PDU, exact model (no matching record).",2026-12-12 04:36:02,,
