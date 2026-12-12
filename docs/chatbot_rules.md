@@ -6,7 +6,7 @@ Line numbers are as of the Milestone 5 commits and move when the files change.
 
 The chatbot answers questions about the PDUs, racks and cables in my Mouser data. It is a lookup tool,
 not an advisor. Provider: Groq free tier (OpenAI-compatible API) through the `openai` package; model from
-`LLM_MODEL` (default `llama-3.3-70b-versatile`). [VERIFY]
+`LLM_MODEL` (default `openai/gpt-oss-120b`). [VERIFY]
 
 ## Grounding rules
 
@@ -54,7 +54,7 @@ not an advisor. Provider: Groq free tier (OpenAI-compatible API) through the `op
 | Stale warning first | code + prompt | `app/chatbot.py` line 247 (freshness run by code), line 136 (`_stale_warning`), line 283 (warning prepended); prompt line 60 [VERIFY] |
 | Question length limit (1,000 characters) | code | `app/limits.py` line 20; `app/chatbot.py` line 232 (refused before the model is called); `app/streamlit_app.py` line 605 (`max_chars`) [VERIFY] |
 | Questions per session (20) | code | `app/limits.py` line 19; `app/streamlit_app.py` line 600; `app/chatbot.py` line 236 [VERIFY] |
-| Response size (600 tokens) | code | `app/limits.py` line 18; `app/chatbot.py` line 263 (`max_tokens`) [VERIFY] |
+| Response size (1,500 tokens, reasoning effort low) | code | `app/limits.py` lines 18-19; `app/chatbot.py` `max_tokens` and `reasoning_effort` [VERIFY] |
 | Tool rounds (4) | code | `app/limits.py` line 21; `app/chatbot.py` line 257 (loop), line 308 (friendly stop) [VERIFY] |
 | Rate limit (HTTP 429) and provider errors: friendly message, no exception text | code | `app/chatbot.py` lines 311-325; `app/limits.py` lines 36-57 [VERIFY] |
 | Chat only when signed in | code | `app/streamlit_app.py` line 518 (`signed_in`, `hmac.compare_digest` line 535; no APP_PASSWORD = no chat, line 528), line 655 [VERIFY] |

@@ -199,7 +199,7 @@ read-only tools, and shows a **Trace** under each answer. It is in the **Assista
 site and shows only after signing in with `APP_PASSWORD`. Grounding rules: `docs/chatbot_rules.md`.
 
 **Provider:** Groq free tier (no payment card), through its OpenAI-compatible API with the `openai`
-package. Suggested model: `LLM_MODEL=llama-3.3-70b-versatile` (it is also the code default when
+package. Suggested model: `LLM_MODEL=openai/gpt-oss-120b` (it is also the code default when
 `LLM_MODEL` is blank). Confirm in the Groq console that the model is still offered and supports tool use.
 
 **Settings** (names only; values go in `.env` locally and in Render's Environment settings, never here):
@@ -208,7 +208,7 @@ package. Suggested model: `LLM_MODEL=llama-3.3-70b-versatile` (it is also the co
 |---|---|
 | `APP_DATABASE_URL` | read-only `app_reader` connection (already set from Milestone 4) |
 | `GROQ_API_KEY` | Groq API key used only for this project (server side only, never sent to the page) |
-| `LLM_MODEL` | Groq model name, for example `llama-3.3-70b-versatile` |
+| `LLM_MODEL` | Groq model name, for example `openai/gpt-oss-120b` |
 | `APP_PASSWORD` | sign-in password for the chatbot; shared with the instructors privately |
 
 On Render, add `GROQ_API_KEY`, `LLM_MODEL` and `APP_PASSWORD` by hand under **Environment** (the
@@ -217,7 +217,7 @@ On Render, add `GROQ_API_KEY`, `LLM_MODEL` and `APP_PASSWORD` by hand under **En
 **Files:** `app/chatbot.py` (`answer_question`, used by the site and the evals), `app/chat_tools.py`
 (the five tools), `app/limits.py` (every limit and friendly message).
 
-**Limits, in code** (`app/limits.py`): 600 tokens per response, 20 questions per session,
+**Limits, in code** (`app/limits.py`): 1,500 tokens per response (reasoning effort low on gpt-oss), 20 questions per session,
 1,000 characters per question, 4 tool rounds per question, 50 rows per tool. Rate limits (HTTP 429)
 and provider errors show a friendly message, never error text.
 

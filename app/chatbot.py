@@ -35,6 +35,7 @@ from limits import (
     MAX_MESSAGES_PER_SESSION,
     MAX_QUESTION_CHARS,
     MAX_TOKENS,
+    REASONING_EFFORT,
     MAX_TOOL_ROUNDS,
     NOT_CONFIGURED_MESSAGE,
     PRICE_INPUT_PER_MTOK,
@@ -255,6 +256,7 @@ def answer_question(question, history=None, client=None):
 
     try:
         for _ in range(MAX_TOOL_ROUNDS):
+            extra = {"reasoning_effort": REASONING_EFFORT} if "gpt-oss" in model else {}
             response = client.chat.completions.create(
                 model=model,
                 messages=messages,
@@ -262,6 +264,7 @@ def answer_question(question, history=None, client=None):
                 tool_choice="auto",
                 max_tokens=MAX_TOKENS,
                 temperature=TEMPERATURE,
+                **extra,
             )
             trace["model_calls"] += 1
             if response.usage:

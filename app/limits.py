@@ -11,11 +11,12 @@ import os
 # The key and model come from the server's environment only (.env locally, Render's settings
 # online). The key is never sent to the page, logged, or written to any file.
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_LLM_MODEL = "llama-3.3-70b-versatile"  # confirm tool-use support in the Groq console
+DEFAULT_LLM_MODEL = "openai/gpt-oss-120b"  # on this Groq account; llama-3.3-70b-versatile returned model_not_found
 PROVIDER_TIMEOUT_SECONDS = 30
 
 # --- Spending and size limits -----------------------------------------------------------------
-MAX_TOKENS = 600                # cap on each model response
+MAX_TOKENS = 1500               # cap on each model response (gpt-oss counts its reasoning here; 600 cut off a 17-row answer)
+REASONING_EFFORT = "low"        # gpt-oss models only: keeps reasoning short so the answer fits
 MAX_MESSAGES_PER_SESSION = 20   # questions one browser session may ask
 MAX_QUESTION_CHARS = 1000       # longer questions are refused before the model is called
 MAX_TOOL_ROUNDS = 4             # model calls that may ask for tools before the loop stops
