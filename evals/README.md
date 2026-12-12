@@ -8,5 +8,6 @@ How you prove your system gives correct answers.
 | 3 | `check_reference.py` | Runs every reference query as `app_reader` and confirms each one succeeds |
 | 5 | `run_evals.py` | Asks your chatbot every golden question; records answer, tool calls, tokens, cost, time, and the reference result |
 | 5&ndash;7 | `results/weekN.csv` | One results file per evaluation run, graded by you |
+| 5 | `results/m5.csv` | Milestone 5 run; `summarize_m5.py` totals it after grading by hand |
 
 Reference answers are SQL, not fixed values, because your data keeps syncing.

@@ -192,6 +192,47 @@ The sync runs every 12 hours, at 11:41 and 23:41 UTC (5:41 am and 5:41 pm US Cen
 - The morning run gives me fresh data before I start my day; the evening run keeps it on a 12-hour cycle.
 - `scripts/status.py` flags the data as stale after 13 hours (12 plus an hour for GitHub's schedule delays).
 
+### Run instructions (Milestone 5: chatbot and evaluation)
+
+The chatbot answers questions about the PDUs, racks and cables in the database, only from five
+read-only tools, and shows a **Trace** under each answer. It is in the **Assistant** section of the
+site and shows only after signing in with `APP_PASSWORD`. Grounding rules: `docs/chatbot_rules.md`.
+
+**Provider:** Groq free tier (no payment card), through its OpenAI-compatible API with the `openai`
+package. Suggested model: `LLM_MODEL=openai/gpt-oss-120b` (it is also the code default when
+`LLM_MODEL` is blank). Confirm in the Groq console that the model is still offered and supports tool use.
+
+**Settings** (names only; values go in `.env` locally and in Render's Environment settings, never here):
+
+| Name | What it is |
+|---|---|
+| `APP_DATABASE_URL` | read-only `app_reader` connection (already set from Milestone 4) |
+| `GROQ_API_KEY` | Groq API key used only for this project (server side only, never sent to the page) |
+| `LLM_MODEL` | Groq model name, for example `openai/gpt-oss-120b` |
+| `APP_PASSWORD` | sign-in password for the chatbot; shared with the instructors privately |
+
+On Render, add `GROQ_API_KEY`, `LLM_MODEL` and `APP_PASSWORD` by hand under **Environment** (the
+`render.yaml` blueprint is not re-synced), then **Manual Deploy > Deploy latest commit**.
+
+**Files:** `app/chatbot.py` (`answer_question`, used by the site and the evals), `app/chat_tools.py`
+(the five tools), `app/limits.py` (every limit and friendly message).
+
+**Limits, in code** (`app/limits.py`): 1,500 tokens per response (reasoning effort low on gpt-oss), 20 questions per session,
+1,000 characters per question, 4 tool rounds per question, 50 rows per tool. Rate limits (HTTP 429)
+and provider errors show a friendly message, never error text.
+
+**Evaluation**, with `.venv` active and `APP_DATABASE_URL` and `GROQ_API_KEY` in `.env`:
+
+```
+python evals/run_evals.py                   # all golden questions -> evals/results/m5.csv
+python evals/run_evals.py --ids GQ01,GQ13   # a quick check on a few questions
+python evals/summarize_m5.py                # after grading by hand: accuracy, cost, time
+```
+
+`run_evals.py` calls the same `answer_question` the site uses, runs each question's reference SQL as
+`app_reader`, pauses 3 seconds between questions and retries rate limits up to 3 times. It leaves the
+`grade` and `grade_reason` columns empty: I grade every row myself. Results: `docs/eval_m5.md`.
+
 ## Credits
 
 <!-- Your data API's required attribution, plus any open-source code or samples you used. -->
