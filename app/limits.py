@@ -56,3 +56,43 @@ RATE_LIMIT_MESSAGE = (
 )
 PROVIDER_ERROR_MESSAGE = "The assistant is unavailable right now. Please try again in a minute."
 NOT_CONFIGURED_MESSAGE = "The assistant isn't set up yet."
+
+# --- Agent (Milestone 6) ----------------------------------------------------------------------
+# Every limit the agent (app/agent.py) enforces in code. The loop checks them itself, whatever
+# the model asks for. A "step" is one model call; each step may run a few tools.
+AGENT_MAX_STEPS = 8                 # model calls per run
+AGENT_MAX_COST_USD = 0.10           # per run, priced with PRICE_INPUT/OUTPUT_PER_MTOK above
+AGENT_MAX_TOKENS_PER_RUN = 60_000   # input + output per run; the stand-in for cost on the free tier ($0)
+AGENT_TIMEOUT_SECONDS = 60          # wall clock per run, including tool and database time
+AGENT_MAX_TOOL_CALLS_PER_STEP = 4   # extra tool calls in one step are refused, not run
+AGENT_MAX_RESPONSE_TOKENS = 2500    # cap on each model response (the proposal JSON needs room)
+AGENT_MAX_ROWS_TO_MODEL = 15        # rows of each tool result the agent sees (saves tokens)
+AGENT_MAX_GOAL_CHARS = 2000         # parts list length
+AGENT_MAX_GOAL_LINES = 15           # parts list lines
+AGENT_MAX_PROPOSAL_LINES = 20       # lines in one proposal
+AGENT_MAX_QUANTITY = 10_000         # per line
+AGENT_MAX_CONTENT_CHARS = 2000      # the agent's summary for the reviewer
+AGENT_MAX_RUNS_PER_SESSION = 5      # agent runs one signed-in browser session may start
+AGENT_MAX_NOTE_CHARS = 1000         # reviewer note (matches the database CHECK)
+
+AGENT_NOT_CONFIGURED_MESSAGE = (
+    "The agent isn't set up yet: its database role (AGENT_DATABASE_URL) is not configured. "
+    "The lookups and the assistant still work."
+)
+AGENT_EMPTY_GOAL_MESSAGE = "Please enter a parts list, one item per line, for example '4 x RS1215-20'."
+AGENT_GOAL_TOO_LONG_MESSAGE = (
+    f"That parts list is too long. Please keep it under {AGENT_MAX_GOAL_CHARS:,} characters "
+    f"and {AGENT_MAX_GOAL_LINES} lines."
+)
+AGENT_SESSION_LIMIT_MESSAGE = (
+    f"You've reached the limit of {AGENT_MAX_RUNS_PER_SESSION} agent runs for this session."
+)
+AGENT_STALE_MESSAGE = (
+    "Stopped before proposing anything: the parts data is older than the {hours:g}-hour freshness "
+    "limit (last successful sync {last}). Run the sync, then try again."
+)
+AGENT_STOPPED_MESSAGE = (
+    "The agent stopped at its {limit} limit before finishing, so nothing was proposed. "
+    "Try a shorter parts list."
+)
+AGENT_FAILED_MESSAGE = "The agent couldn't finish this run. Nothing was proposed. Please try again in a minute."
